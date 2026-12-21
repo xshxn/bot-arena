@@ -8,7 +8,7 @@ Docker container and talks to it over stdin/stdout using the same dicts.
 from __future__ import annotations
 
 import importlib.util
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -70,3 +70,45 @@ def run_match(
         errors=(errors[0], errors[1]),
         replay=recorder.to_json(outcome, errors),
     )
+
+
+@dataclass(frozen=True)
+class BenchmarkResult:
+    """Bot A's record against bot B."""
+
+    wins: int
+    draws: int
+    losses: int
+    errors: int  # turns on which bot A crashed
+
+    @property
+    def games(self) -> int:
+        return self.wins + self.draws + self.losses
+
+    @property
+    def win_rate(self) -> float:
+        """Wins count 1, draws count 0.5."""
+        return (self.wins + 0.5 * self.draws) / self.games if self.games else 0.0
+
+
+def benchmark(
+    bot_a: Bot,
+    bot_b: Bot,
+    seeds: Iterable[int],
+    config: GameConfig | None = None,
+) -> BenchmarkResult:
+    """Play bot A against bot B twice per seed, once from each side, so neither bot gets
+    a lucky side or a lucky energy layout."""
+    wins = draws = losses = errors = 0
+    for seed in seeds:
+        for a_side in (0, 1):
+            bots = (bot_a, bot_b) if a_side == 0 else (bot_b, bot_a)
+            out = run_match(bots, seed=seed, config=config)
+            errors += out.errors[a_side]
+            if out.result.winner is None:
+                draws += 1
+            elif out.result.winner == a_side:
+                wins += 1
+            else:
+                losses += 1
+    return BenchmarkResult(wins=wins, draws=draws, losses=losses, errors=errors)
