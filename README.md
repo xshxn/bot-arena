@@ -3,7 +3,7 @@
 LLM agents write bots for an original strategy game, the bots fight in a sandbox, and the
 agents study their losses to rewrite better bots.
 
-🚧 Work in progress — see [the roadmap](docs/ROADMAP.md).
+🚧 Work in progress.
 
 ## The game: Territory
 
