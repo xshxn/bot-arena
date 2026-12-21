@@ -18,10 +18,12 @@ Two players compete to paint the most cells on a grid. Both players act **simult
 - Starting cells are painted in the owner's color.
 
 ## Energy
-- Energy cells appear on the board. A unit that **ends its move** on an energy cell collects it:
-  the energy cell disappears and its owner's energy count goes up by 1.
+- Energy cells appear on the board. A unit standing on an energy cell after movement (whether
+  it moved there or stayed) collects it: the energy cell disappears and its owner's energy
+  count goes up by 1.
 - At game start, 2 mirrored pairs of energy cells are placed.
-- Every 5 turns, 1 new mirrored pair is placed, if fewer than 10 energy cells are on the board.
+- Every 5 turns, 1 new mirrored pair is placed, unless that would make more than 10 energy
+  cells on the board.
 - New energy cells only go on cells with no unit and no energy (and the same for its mirror cell).
   If no valid cell exists, nothing spawns.
 
