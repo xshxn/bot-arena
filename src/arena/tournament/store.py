@@ -24,7 +24,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from arena.engine.state import GameConfig
 from arena.match import MatchOutcome
@@ -115,12 +115,16 @@ class MatchRecord:
     has_replay: bool
 
 
-@dataclass(frozen=True)
-class RatingRecord:
-    version_id: int
-    mu: float
-    sigma: float
+class Rating(NamedTuple):
+    mu: float  # estimated skill; everyone starts at 25
+    sigma: float  # how unsure we are; shrinks with every game
     games: int
+
+    @property
+    def score(self) -> float:
+        """A cautious estimate: the real skill is very likely higher than this. Ranking by
+        it means a bot must prove itself over many games to reach the top."""
+        return self.mu - 3 * self.sigma
 
 
 class Store:
@@ -309,8 +313,8 @@ class Store:
 
     # --- ratings ----------------------------------------------------------------------------
 
-    def save_ratings(self, season: int, ratings: Mapping[int, tuple[float, float, int]]) -> None:
-        """Replace a season's ratings. `ratings` maps version id -> (mu, sigma, games)."""
+    def save_ratings(self, season: int, ratings: Mapping[int, Rating]) -> None:
+        """Replace a season's ratings. `ratings` maps version id -> Rating."""
         with self._transaction():
             self._db.execute("DELETE FROM ratings WHERE season = ?", (season,))
             self._db.executemany(
@@ -318,12 +322,12 @@ class Store:
                 [(season, version_id, *rating) for version_id, rating in ratings.items()],
             )
 
-    def ratings(self, season: int) -> list[RatingRecord]:
+    def ratings(self, season: int) -> dict[int, Rating]:
         rows = self._db.execute(
             "SELECT version_id, mu, sigma, games FROM ratings WHERE season = ? ORDER BY version_id",
             (season,),
         )
-        return [RatingRecord(**row) for row in rows]
+        return {r["version_id"]: Rating(r["mu"], r["sigma"], r["games"]) for r in rows}
 
 
 def _clean(error: str | None) -> str | None:

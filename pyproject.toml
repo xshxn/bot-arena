@@ -7,7 +7,9 @@ authors = [
     { name = "xshxn", email = "106798254+xshxn@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "openskill>=6.2.0",
+]
 
 [project.scripts]
 arena = "arena.cli:main"
