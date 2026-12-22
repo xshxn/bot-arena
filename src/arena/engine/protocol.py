@@ -67,6 +67,8 @@ def _to_int(value: Any) -> int | None:
         return None
     if isinstance(value, int):
         return value
-    if isinstance(value, str) and value.lstrip("-").isdigit():
+    # isdecimal + isascii, not isdigit: "²".isdigit() is True but int("²") raises. The length
+    # cap matters too, because int() raises on strings of thousands of digits.
+    if isinstance(value, str) and len(value) <= 9 and value.isascii() and value.isdecimal():
         return int(value)
     return None

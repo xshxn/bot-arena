@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from arena.engine.state import GameConfig
-from arena.match import load_bot, run_match
+from arena.match import MAX_FAILED_TURNS, load_bot, run_match
 from arena.replay import load, save, verify_replay
 
 BOTS_DIR = Path(__file__).parent.parent / "bots"
@@ -31,10 +31,53 @@ def test_match_runs_to_the_end():
     assert out.result.winner == 0  # moving paints more cells than standing still
 
 
-def test_crashing_bot_is_counted_not_fatal():
-    out = run_match((crashes, always_east), seed=1, config=SMALL)
-    assert out.errors == (SMALL.max_turns, 0)
+def crashes_on_first(turns):
+    def bot(obs):
+        if obs["turn"] < turns:
+            raise RuntimeError("boom")
+        return always_east(obs)
+
+    return bot
+
+
+def test_a_few_crashes_are_counted_not_fatal():
+    out = run_match((crashes_on_first(MAX_FAILED_TURNS - 1), do_nothing), seed=1, config=SMALL)
+    assert out.errors == (MAX_FAILED_TURNS - 1, 0)
+    assert out.last_error == ("boom", None)
+    assert out.result.forfeits == ()
+    assert out.result.winner == 0
+
+
+def test_too_many_crashes_forfeit_even_when_ahead():
+    def ahead_then_crashes(obs):
+        return always_east(obs) if obs["turn"] < 10 else crashes(obs)
+
+    out = run_match((ahead_then_crashes, do_nothing), seed=1, config=SMALL)
+    assert out.result.forfeits == (0,)
+    assert out.result.scores[0] > out.result.scores[1]
     assert out.result.winner == 1
+    assert verify_replay(out.replay)
+
+
+def test_both_forfeiting_together_is_a_draw():
+    out = run_match((crashes, crashes), seed=1, config=SMALL)
+    assert out.result.forfeits == (0, 1)
+    assert out.result.winner is None
+    assert verify_replay(out.replay)
+
+
+def test_cut_short_replay_fails_verification():
+    replay = run_match((do_nothing, do_nothing), seed=5, config=SMALL).replay
+    replay["turns"].pop()  # nobody moves, so the score is still right; only the length isn't
+    assert not verify_replay(replay)
+
+
+def test_made_up_unit_ids_stay_out_of_the_replay():
+    def spams(obs):
+        return {"moves": {str(i): "N" for i in range(900)}}
+
+    turns = run_match((spams, do_nothing), seed=1, config=SMALL).replay["turns"]
+    assert set(turns[0]["actions"][0]["moves"]) == {"0", "1", "2"}
 
 
 def test_replay_verifies_and_survives_json(tmp_path):

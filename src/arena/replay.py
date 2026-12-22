@@ -16,11 +16,11 @@ from typing import Any
 
 from arena.engine.movement import PlayerAction
 from arena.engine.protocol import action_to_json, parse_action
-from arena.engine.rules import GameResult, result, step
+from arena.engine.rules import GameResult, is_over, result, step
 from arena.engine.state import EMPTY, GameConfig, GameState, initial_state
 
 FORMAT = "territory-replay"
-VERSION = 1
+VERSION = 2  # 2: added result.forfeits
 
 
 def frame(state: GameState, previous: GameState | None) -> dict[str, Any]:
@@ -67,6 +67,7 @@ class ReplayRecorder:
             "result": {
                 "scores": list(outcome.scores),
                 "winner": outcome.winner,
+                "forfeits": list(outcome.forfeits),
                 "errors": errors,
             },
         }
@@ -85,11 +86,17 @@ def load(path: Path) -> dict[str, Any]:
 
 
 def verify_replay(replay: dict[str, Any]) -> bool:
-    """Re-simulate the match from its seed and recorded actions; check every frame matches."""
+    """Re-simulate the match from its seed and recorded actions; check every frame matches.
+
+    A forfeit itself can't be re-checked (that would mean running the bot again), but a match
+    may only stop early if there was one.
+    """
     state = initial_state(GameConfig(**replay["config"]), replay["seed"])
     if frame(state, None) != replay["initial"]:
         return False
     for recorded in replay["turns"]:
+        if is_over(state):
+            return False
         actions = {p: parse_action(recorded["actions"][p]) for p in (0, 1)}
         new_state = step(state, actions)
         expected = frame(new_state, state)
@@ -97,7 +104,10 @@ def verify_replay(replay: dict[str, Any]) -> bool:
         if expected != recorded:
             return False
         state = new_state
-    outcome = result(state)
+    forfeits = tuple(replay["result"]["forfeits"])
+    if not forfeits and not is_over(state):
+        return False
+    outcome = result(state, forfeits)
     return (
         list(outcome.scores) == replay["result"]["scores"]
         and outcome.winner == replay["result"]["winner"]

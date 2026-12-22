@@ -7,8 +7,8 @@ def act(obs: dict) -> dict: ...
 ```
 
 It is called once per turn with an **observation** and returns an **action**.
-Both are plain JSON-style dicts. (In Phase 2 the same dicts travel over stdin/stdout to a
-sandboxed process, so a bot must not rely on anything else.)
+Both are plain JSON-style dicts. Your bot runs in a sandbox (see SANDBOX.md) with Python 3.12
+and its standard library, and nothing else: no network, no files, no other packages.
 
 ## Observation (what your bot receives)
 
@@ -49,8 +49,14 @@ sandboxed process, so a bot must not rely on anything else.)
 - Anything malformed is ignored: unknown unit ids, enemy unit ids, bad directions, a reply
   that isn't a dict. Ignored moves mean `STAY`.
 - `build` only counts if it is exactly `true`.
-- If your bot raises an exception, all your units stay that turn and the error is counted.
-- From Phase 2: each turn has a time limit, and bots have no network or disk access.
+- If your bot raises an exception or takes longer than **0.2 seconds**, all your units stay
+  that turn and it counts as a failed turn. **On the 10th failed turn you forfeit**, even if
+  you're ahead.
+- You also forfeit if the file doesn't load within 3 seconds, if your process dies (for
+  example by using more than 128 MB of memory), or if you use more than 20 seconds of
+  thinking time over the whole match.
+- Global variables keep their values between turns, but not between matches.
+- `print()` is safe to use, but the output goes nowhere.
 
 ## Example
 
