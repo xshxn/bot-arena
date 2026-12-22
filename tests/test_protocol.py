@@ -33,6 +33,11 @@ def test_bad_entries_dropped_good_kept():
     assert parse_action(raw).moves == {0: "N"}
 
 
+@pytest.mark.parametrize("key", ["²", "٣", "9" * 5000, "--1", "", " 1"])
+def test_hostile_unit_ids_are_dropped(key):
+    assert parse_action({"moves": {key: "N"}}).moves == {}
+
+
 def test_build_must_be_exactly_true():
     assert parse_action({"build": "yes"}).build is False
     assert parse_action({"build": 1}).build is False

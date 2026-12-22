@@ -29,16 +29,22 @@ class GameOverError(Exception):
 class GameResult:
     scores: tuple[int, int]
     winner: int | None  # 0, 1, or None for a draw
+    forfeits: tuple[int, ...] = ()  # players who were disqualified
 
 
 def is_over(state: GameState) -> bool:
     return state.turn >= state.config.max_turns
 
 
-def result(state: GameState) -> GameResult:
+def result(state: GameState, forfeits: tuple[int, ...] = ()) -> GameResult:
+    """Most painted cells wins, unless someone forfeited: then the other player wins
+    whatever the score. If both forfeited on the same turn, it's a draw."""
     s0, s1 = score(state)
-    winner = 0 if s0 > s1 else 1 if s1 > s0 else None
-    return GameResult(scores=(s0, s1), winner=winner)
+    if forfeits:
+        winner = 1 - forfeits[0] if len(forfeits) == 1 else None
+    else:
+        winner = 0 if s0 > s1 else 1 if s1 > s0 else None
+    return GameResult(scores=(s0, s1), winner=winner, forfeits=forfeits)
 
 
 def step(state: GameState, actions: Mapping[int, PlayerAction]) -> GameState:
