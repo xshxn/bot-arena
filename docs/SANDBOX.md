@@ -1,6 +1,6 @@
 # The sandbox
 
-Bots are untrusted code: from Phase 4 on, an LLM writes them and nobody reads them before they
+Bots are untrusted code: an LLM writes them and nobody reads them before they
 run. So each bot runs in its own Docker container, which exists for one match only.
 
 ```

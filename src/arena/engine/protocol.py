@@ -1,7 +1,7 @@
 """The JSON-shaped data that crosses the boundary between the engine and a bot.
 
 Bots only ever see plain dicts/lists (never engine objects), and whatever they send back is
-parsed defensively: anything malformed just means "STAY". In Phase 2 these same dicts are
+parsed defensively: anything malformed just means "STAY". The dicts are
 sent over stdin/stdout to sandboxed bot processes. See docs/BOT_API.md.
 """
 
