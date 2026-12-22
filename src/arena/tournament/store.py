@@ -1,0 +1,334 @@
+"""The arena's database: every bot, every version of its code, every match and every rating.
+
+It's one SQLite file, so there is no server to run. Four tables:
+
+    bots 1──* bot_versions 1──* matches   (each match has two versions)
+                   │       1──* ratings   (one per season)
+                   └─ parent_id: the version this one was improved from
+
+Matches point at a version, not a bot: a bot's code changes over time, and a result only says
+something about the exact code that played. A version's code is therefore never edited.
+
+Replays are saved with their match (gzipped, about 17 KB for a full game). The seed, config and
+both versions' code are often enough to play a match again, but not always: a turn that timed
+out, or a bot that isn't deterministic, can go differently the second time.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import sqlite3
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from arena.engine.state import GameConfig
+from arena.match import MatchOutcome
+
+SCHEMA_VERSION = 1
+MAX_ERROR_CHARS = 500
+
+# STRICT makes SQLite enforce the column types, which it otherwise doesn't.
+SCHEMA = """
+CREATE TABLE bots (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    author     TEXT NOT NULL,           -- 'human', or the model that writes this bot
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;
+
+CREATE TABLE bot_versions (
+    id         INTEGER PRIMARY KEY,
+    bot_id     INTEGER NOT NULL REFERENCES bots(id),
+    number     INTEGER NOT NULL,        -- 1, 2, 3... within each bot
+    code       TEXT NOT NULL,
+    code_hash  TEXT NOT NULL,
+    parent_id  INTEGER REFERENCES bot_versions(id),
+    notes      TEXT NOT NULL,           -- why this version was written
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (bot_id, number),
+    UNIQUE (bot_id, code_hash)
+) STRICT;
+
+CREATE TABLE matches (
+    id         INTEGER PRIMARY KEY,
+    season     INTEGER NOT NULL,
+    version0   INTEGER NOT NULL REFERENCES bot_versions(id),  -- played as player 0
+    version1   INTEGER NOT NULL REFERENCES bot_versions(id),
+    seed       INTEGER NOT NULL,
+    config     TEXT NOT NULL,           -- the GameConfig, as JSON
+    turns      INTEGER NOT NULL,        -- fewer than max_turns if someone forfeited
+    score0     INTEGER NOT NULL,
+    score1     INTEGER NOT NULL,
+    winner     INTEGER CHECK (winner IN (0, 1)),              -- NULL is a draw
+    forfeit0   INTEGER NOT NULL CHECK (forfeit0 IN (0, 1)),
+    forfeit1   INTEGER NOT NULL CHECK (forfeit1 IN (0, 1)),
+    errors0    INTEGER NOT NULL,        -- turns this bot crashed or was too slow
+    errors1    INTEGER NOT NULL,
+    last_error0 TEXT,
+    last_error1 TEXT,
+    replay     BLOB,                    -- gzipped JSON, or NULL if it wasn't kept
+    played_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (version0 <> version1),
+    UNIQUE (season, version0, version1, seed)  -- a retried match can't be counted twice
+) STRICT;
+
+CREATE TABLE ratings (
+    season     INTEGER NOT NULL,
+    version_id INTEGER NOT NULL REFERENCES bot_versions(id),
+    mu         REAL NOT NULL,           -- estimated skill
+    sigma      REAL NOT NULL CHECK (sigma > 0),               -- how unsure we are
+    games      INTEGER NOT NULL,
+    PRIMARY KEY (season, version_id)
+) STRICT;
+"""
+
+
+@dataclass(frozen=True)
+class BotVersion:
+    id: int
+    bot: str
+    author: str
+    number: int
+    code: str
+    parent_id: int | None
+    notes: str
+
+
+@dataclass(frozen=True)
+class MatchRecord:
+    id: int
+    season: int
+    versions: tuple[int, int]
+    seed: int
+    config: GameConfig
+    turns: int
+    scores: tuple[int, int]
+    winner: int | None  # 0, 1, or None for a draw
+    forfeits: tuple[int, ...]
+    errors: tuple[int, int]
+    last_error: tuple[str | None, str | None]
+    has_replay: bool
+
+
+@dataclass(frozen=True)
+class RatingRecord:
+    version_id: int
+    mu: float
+    sigma: float
+    games: int
+
+
+class Store:
+    """All reads and writes go through here, so no other module contains SQL.
+
+    Use it from one thread, as `with Store(path) as store:`.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        if str(path) != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        # autocommit=True: transactions start only where we say so, in _transaction().
+        self._db = sqlite3.connect(path, autocommit=True)
+        self._db.row_factory = sqlite3.Row
+        try:
+            self._db.execute("PRAGMA foreign_keys = ON")  # off by default in SQLite
+            self._db.execute("PRAGMA journal_mode = WAL")  # others can read while we write
+            self._create_tables()
+        except BaseException:
+            self._db.close()
+            raise
+
+    def __enter__(self) -> Store:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._db.close()
+
+    @contextmanager
+    def _transaction(self) -> Iterator[None]:
+        """Everything inside happens completely or not at all."""
+        self._db.execute("BEGIN IMMEDIATE")  # take the write lock before reading anything
+        try:
+            yield
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+        self._db.execute("COMMIT")
+
+    def _create_tables(self) -> None:
+        with self._transaction():
+            found = self._db.execute("PRAGMA user_version").fetchone()[0]
+            if found == SCHEMA_VERSION:
+                return
+            if found != 0:
+                raise ValueError(f"database has schema {found}, this code needs {SCHEMA_VERSION}")
+            for statement in SCHEMA.split(";\n"):
+                self._db.execute(statement)
+            self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    # --- bots and versions ------------------------------------------------------------------
+
+    def add_version(
+        self,
+        bot: str,
+        code: str,
+        author: str = "human",
+        parent_id: int | None = None,
+        notes: str = "",
+    ) -> BotVersion:
+        """Save a new version of a bot, creating the bot if its name is new.
+
+        If this bot already has a version with exactly this code, that one is returned, so
+        registering the same file again changes nothing.
+        """
+        code_hash = hashlib.sha256(code.encode()).hexdigest()
+        with self._transaction():
+            self._db.execute(
+                "INSERT INTO bots (name, author) VALUES (?, ?) ON CONFLICT (name) DO NOTHING",
+                (bot, author),
+            )
+            row = self._db.execute("SELECT id, author FROM bots WHERE name = ?", (bot,)).fetchone()
+            if row["author"] != author:
+                raise ValueError(f"bot {bot!r} belongs to {row['author']!r}, not {author!r}")
+            bot_id = row["id"]
+            existing = self._db.execute(
+                "SELECT id FROM bot_versions WHERE bot_id = ? AND code_hash = ?",
+                (bot_id, code_hash),
+            ).fetchone()
+            if existing:
+                version_id = existing["id"]
+            else:
+                version_id = self._db.execute(
+                    """INSERT INTO bot_versions (bot_id, number, code, code_hash, parent_id, notes)
+                       SELECT ?, COALESCE(MAX(number), 0) + 1, ?, ?, ?, ?
+                       FROM bot_versions WHERE bot_id = ?""",
+                    (bot_id, code, code_hash, parent_id, notes, bot_id),
+                ).lastrowid
+        return self.version(version_id)
+
+    def version(self, version_id: int) -> BotVersion:
+        found = self._versions("WHERE v.id = ?", version_id)
+        if not found:
+            raise KeyError(f"no bot version with id {version_id}")
+        return found[0]
+
+    def versions(self, bot: str) -> list[BotVersion]:
+        """Every version of one bot, oldest first."""
+        return self._versions("WHERE b.name = ? ORDER BY v.number", bot)
+
+    def _versions(self, where: str, value: Any) -> list[BotVersion]:
+        rows = self._db.execute(
+            f"""SELECT v.id, b.name AS bot, b.author, v.number, v.code, v.parent_id, v.notes
+                FROM bot_versions v JOIN bots b ON b.id = v.bot_id {where}""",
+            (value,),
+        )
+        return [BotVersion(**row) for row in rows]
+
+    # --- matches ----------------------------------------------------------------------------
+
+    def next_season(self) -> int:
+        """The first season number with no matches yet."""
+        return self._db.execute("SELECT COALESCE(MAX(season), 0) + 1 FROM matches").fetchone()[0]
+
+    def record_match(
+        self,
+        season: int,
+        versions: tuple[int, int],
+        outcome: MatchOutcome,
+        keep_replay: bool = True,
+    ) -> int:
+        """Save a finished match and return its id. versions[0] played as player 0."""
+        replay = outcome.replay
+        packed = gzip.compress(json.dumps(replay).encode()) if keep_replay else None
+        result = outcome.result
+        with self._transaction():
+            match_id = self._db.execute(
+                """INSERT INTO matches (season, version0, version1, seed, config, turns,
+                                        score0, score1, winner, forfeit0, forfeit1,
+                                        errors0, errors1, last_error0, last_error1, replay)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    season,
+                    *versions,
+                    replay["seed"],
+                    json.dumps(replay["config"]),
+                    len(replay["turns"]),
+                    *result.scores,
+                    result.winner,
+                    int(0 in result.forfeits),
+                    int(1 in result.forfeits),
+                    *outcome.errors,
+                    *(_clean(error) for error in outcome.last_error),
+                    packed,
+                ),
+            ).lastrowid
+        assert match_id is not None
+        return match_id
+
+    def matches(self, season: int) -> list[MatchRecord]:
+        """Every match of a season, in the order they were saved."""
+        rows = self._db.execute(
+            """SELECT id, season, version0, version1, seed, config, turns, score0, score1, winner,
+                      forfeit0, forfeit1, errors0, errors1, last_error0, last_error1,
+                      replay IS NOT NULL AS has_replay
+               FROM matches WHERE season = ? ORDER BY id""",
+            (season,),
+        )
+        return [
+            MatchRecord(
+                id=r["id"],
+                season=r["season"],
+                versions=(r["version0"], r["version1"]),
+                seed=r["seed"],
+                config=GameConfig(**json.loads(r["config"])),
+                turns=r["turns"],
+                scores=(r["score0"], r["score1"]),
+                winner=r["winner"],
+                forfeits=tuple(p for p in (0, 1) if r[f"forfeit{p}"]),
+                errors=(r["errors0"], r["errors1"]),
+                last_error=(r["last_error0"], r["last_error1"]),
+                has_replay=bool(r["has_replay"]),
+            )
+            for r in rows
+        ]
+
+    def replay(self, match_id: int) -> dict[str, Any] | None:
+        """The saved replay, or None if it wasn't kept."""
+        row = self._db.execute("SELECT replay FROM matches WHERE id = ?", (match_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"no match with id {match_id}")
+        return json.loads(gzip.decompress(row["replay"])) if row["replay"] else None
+
+    # --- ratings ----------------------------------------------------------------------------
+
+    def save_ratings(self, season: int, ratings: Mapping[int, tuple[float, float, int]]) -> None:
+        """Replace a season's ratings. `ratings` maps version id -> (mu, sigma, games)."""
+        with self._transaction():
+            self._db.execute("DELETE FROM ratings WHERE season = ?", (season,))
+            self._db.executemany(
+                "INSERT INTO ratings (season, version_id, mu, sigma, games) VALUES (?, ?, ?, ?, ?)",
+                [(season, version_id, *rating) for version_id, rating in ratings.items()],
+            )
+
+    def ratings(self, season: int) -> list[RatingRecord]:
+        rows = self._db.execute(
+            "SELECT version_id, mu, sigma, games FROM ratings WHERE season = ? ORDER BY version_id",
+            (season,),
+        )
+        return [RatingRecord(**row) for row in rows]
+
+
+def _clean(error: str | None) -> str | None:
+    """Error text comes from the bot, so it can be huge or contain characters that SQLite
+    refuses to store. A hostile bot must not be able to stop its own loss being saved."""
+    if error is None:
+        return None
+    return error[:MAX_ERROR_CHARS].encode("utf-8", "replace").decode()
