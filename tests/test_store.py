@@ -6,7 +6,7 @@ import pytest
 from arena.engine.state import GameConfig
 from arena.match import load_bot, run_match
 from arena.replay import verify_replay
-from arena.tournament.store import MAX_ERROR_CHARS, Store
+from arena.tournament.store import MAX_ERROR_CHARS, Rating, Store
 
 BOTS_DIR = Path(__file__).parent.parent / "bots"
 SMALL = GameConfig(width=10, height=10, max_turns=40)
@@ -174,18 +174,18 @@ def test_next_season(store, pair):
 
 def test_saving_ratings_replaces_that_season_only(store, pair):
     a, b = pair
-    store.save_ratings(1, {a: (25.0, 8.0, 2), b: (20.0, 8.0, 2)})
-    store.save_ratings(2, {a: (30.0, 5.0, 9)})
-    store.save_ratings(1, {b: (21.0, 7.0, 4)})
-    assert [(r.version_id, r.mu, r.sigma, r.games) for r in store.ratings(1)] == [(b, 21.0, 7.0, 4)]
-    assert [r.version_id for r in store.ratings(2)] == [a]
+    store.save_ratings(1, {a: Rating(25.0, 8.0, 2), b: Rating(20.0, 8.0, 2)})
+    store.save_ratings(2, {a: Rating(30.0, 5.0, 9)})
+    store.save_ratings(1, {b: Rating(21.0, 7.0, 4)})
+    assert store.ratings(1) == {b: Rating(21.0, 7.0, 4)}
+    assert store.ratings(2) == {a: Rating(30.0, 5.0, 9)}
 
 
 def test_a_failed_save_keeps_the_old_ratings(store, pair):
-    store.save_ratings(1, {pair[0]: (25.0, 8.0, 2)})
+    store.save_ratings(1, {pair[0]: Rating(25.0, 8.0, 2)})
     with pytest.raises(sqlite3.IntegrityError):
-        store.save_ratings(1, {pair[1]: (30.0, 5.0, 9), 999: (1.0, 1.0, 1)})
-    assert [r.version_id for r in store.ratings(1)] == [pair[0]]
+        store.save_ratings(1, {pair[1]: Rating(30.0, 5.0, 9), 999: Rating(1.0, 1.0, 1)})
+    assert store.ratings(1) == {pair[0]: Rating(25.0, 8.0, 2)}
 
 
 # --- the file itself ------------------------------------------------------------------------
