@@ -19,7 +19,33 @@ How untrusted bots are contained: [docs/SANDBOX.md](docs/SANDBOX.md).
 - [x] **Phase 2** — every bot runs in a locked-down Docker container, tested with [deliberately malicious bots](bots/evil)
 - [x] Tournaments — matches run in parallel, every result and replay is saved, bots get skill ratings
 - [x] LLM agents that write a bot, test it in the sandbox and fix their own mistakes
-- [ ] LLM agents that study their losses and improve their bots
+- [x] LLM agents that study their losses and improve their bots
+
+### Bots that improve themselves
+
+Two bots from each model went through ten generations. In each one, the model reads reports on its
+bot's losses and its own earlier notes, says why it thinks the bot loses, and rewrites it. The new
+version replaces the old one only if it wins significantly more than half of 100 matches between
+them and does not do significantly worse against the other bots. 11 of 40 rewrites passed. The
+whole run took 3.5 hours on a laptop and cost $0.08.
+
+![Rating of each bot by generation](docs/evolution.svg)
+
+Every rating went up, but a rating also rises when a bot gets better at beating its own relatives.
+So the first and last versions also played 120 games each on new maps against the four strongest
+hand-written bots, which never change and whose code the models never see:
+
+| Bot | Games won, first version | Last version | Verdict |
+|---|---|---|---|
+| `claude-haiku-5-5-1` | 39 of 120 | 74 | stronger |
+| `claude-haiku-5-5-2` | 50 | 81 | stronger |
+| `gpt-6-luna-1` | 70 | 75 | no clear change (p = 0.42) |
+| `gpt-6-luna-2` | 66 | 50 | probably weaker (p = 0.01) |
+
+So self-improvement worked for the two bots that started out weakest. The other two gained rating
+without getting better against these four: small losses against other bots can slip through the
+test and add up. No version caught up with `collector_bot`. With two bots per model, this doesn't
+show that one model is better at improving than the other.
 
 ### Bots written by LLMs
 
@@ -73,6 +99,9 @@ uv run arena leaderboard
 # Have a model write a bot. Needs OPENCODE_API_KEY in .env; stops at $1 a day.
 uv run --env-file .env arena write gpt-6-luna
 uv run arena show gpt-6-luna-1
+
+# Let saved bots improve. Stop it whenever you like; `arena evolve` without names continues.
+uv run --env-file .env arena evolve gpt-6-luna-1 claude-haiku-5-5-1 --generations 10
 uv run arena season bots/*.py gpt-6-luna-1
 
 uv run pytest

@@ -18,8 +18,11 @@ from arena.tournament.store import BotVersion, MatchRecord, Rating, Store
 SEEDS_PER_SEASON = 100_000  # seasons use separate ranges, so they never replay the same games
 
 
-def round_robin(versions: Sequence[BotVersion], seeds: Iterable[int]) -> list[Job]:
-    """Every pair, on every seed, from both sides.
+def round_robin(
+    versions: Sequence[BotVersion], seeds: Iterable[int], focus: Sequence[BotVersion] = ()
+) -> list[Job]:
+    """Every pair, on every seed, from both sides. With `focus`, only pairs that include one of
+    those bots.
 
     Ordered seed by seed, so if a season is cut short, everyone has played about as much.
     """
@@ -31,13 +34,15 @@ def round_robin(versions: Sequence[BotVersion], seeds: Iterable[int]) -> list[Jo
         Job(sides, seed)
         for seed in seeds
         for a, b in combinations(versions, 2)
+        if not focus or a in focus or b in focus
         for sides in ((a, b), (b, a))
     ]
 
 
-def seeds_needed(bots: int, matches: int) -> int:
+def seeds_needed(bots: int, matches: int, focus: int = 0) -> int:
     """How many seeds give about this many matches. At least one, so everybody meets."""
-    per_seed = bots * (bots - 1)
+    others = bots - focus if focus else 0  # these don't play each other
+    per_seed = bots * (bots - 1) - others * (others - 1)
     return max(1, round(matches / per_seed)) if per_seed else 1
 
 
@@ -48,6 +53,7 @@ def run_season(
     workers: int | None = None,
     config: GameConfig | None = None,
     on_progress: Callable[[int, int], None] = lambda done, total: None,
+    focus: Sequence[BotVersion] = (),
 ) -> int:
     """Play a season of about `matches` games, rate everyone, and return the season's number.
 
@@ -56,7 +62,8 @@ def run_season(
     """
     season = store.next_season()
     first = season * SEEDS_PER_SEASON
-    jobs = round_robin(versions, range(first, first + seeds_needed(len(versions), matches)))
+    seeds = seeds_needed(len(versions), matches, len(focus))
+    jobs = round_robin(versions, range(first, first + seeds), focus)
     on_progress(0, len(jobs))
     for done, (job, outcome) in enumerate(play_all(jobs, workers, config), start=1):
         store.record_match(season, (job.versions[0].id, job.versions[1].id), outcome)

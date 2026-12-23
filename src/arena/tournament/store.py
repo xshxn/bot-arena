@@ -22,7 +22,7 @@ import gzip
 import hashlib
 import json
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import count
@@ -121,6 +121,37 @@ CREATE TABLE verdicts (                 -- was a new version good enough to repl
     judged_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) STRICT;
 """,
+    """
+CREATE TABLE evolutions (
+    id          INTEGER PRIMARY KEY,
+    generations INTEGER NOT NULL,
+    started_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;
+
+CREATE TABLE evolution_bots (           -- who takes part, as they were at the start
+    evolution_id INTEGER NOT NULL REFERENCES evolutions(id),
+    version_id   INTEGER NOT NULL REFERENCES bot_versions(id),
+    evolves      INTEGER NOT NULL CHECK (evolves IN (0, 1)),  -- 0: only plays against them
+    PRIMARY KEY (evolution_id, version_id)
+) STRICT;
+
+CREATE TABLE evolution_seasons (        -- finished seasons only
+    evolution_id INTEGER NOT NULL REFERENCES evolutions(id),
+    generation   INTEGER NOT NULL,
+    season       INTEGER NOT NULL,
+    PRIMARY KEY (evolution_id, generation)
+) STRICT;
+
+CREATE TABLE evolution_steps (          -- one rewrite of one bot
+    evolution_id INTEGER NOT NULL REFERENCES evolutions(id),
+    generation   INTEGER NOT NULL,
+    bot          TEXT NOT NULL REFERENCES bots(name),
+    version_id   INTEGER REFERENCES bot_versions(id),
+    problem      TEXT,                  -- why there is no new version
+    PRIMARY KEY (evolution_id, generation, bot),
+    CHECK ((version_id IS NULL) <> (problem IS NULL))
+) STRICT;
+""",
 ]
 
 
@@ -173,6 +204,21 @@ class Verdict(NamedTuple):
     draws: int
     better: int  # games against other bots that only the new version won
     worse: int  # games against other bots that only the parent won
+
+
+@dataclass(frozen=True)
+class Evolution:
+    id: int
+    generations: int
+    bots: tuple[str, ...]  # the ones that evolve
+    field: tuple[int, ...]  # version ids of the ones that stay the same
+
+
+class Step(NamedTuple):
+    """What one generation brought for one bot: a new version, or the reason there is none."""
+
+    version_id: int | None
+    problem: str | None
 
 
 @dataclass(frozen=True)
@@ -438,6 +484,65 @@ class Store:
             (season,),
         )
         return {r["version_id"]: Rating(r["mu"], r["sigma"], r["games"]) for r in rows}
+
+    # --- evolution runs ---------------------------------------------------------------------
+
+    def start_evolution(
+        self, bots: Sequence[BotVersion], field: Sequence[BotVersion], generations: int
+    ) -> Evolution:
+        with self._transaction():
+            run_id = self._db.execute(
+                "INSERT INTO evolutions (generations) VALUES (?)", (generations,)
+            ).lastrowid
+            self._db.executemany(
+                "INSERT INTO evolution_bots (evolution_id, version_id, evolves) VALUES (?, ?, ?)",
+                [(run_id, v.id, 1) for v in bots] + [(run_id, v.id, 0) for v in field],
+            )
+        run = self.last_evolution()
+        assert run is not None
+        return run
+
+    def last_evolution(self) -> Evolution | None:
+        run = self._db.execute("SELECT * FROM evolutions ORDER BY id DESC LIMIT 1").fetchone()
+        if run is None:
+            return None
+        members = self._db.execute(
+            """SELECT e.version_id, e.evolves, b.name FROM evolution_bots e
+               JOIN bot_versions v ON v.id = e.version_id JOIN bots b ON b.id = v.bot_id
+               WHERE e.evolution_id = ? ORDER BY e.version_id""",
+            (run["id"],),
+        ).fetchall()
+        return Evolution(
+            id=run["id"],
+            generations=run["generations"],
+            bots=tuple(m["name"] for m in members if m["evolves"]),
+            field=tuple(m["version_id"] for m in members if not m["evolves"]),
+        )
+
+    def save_evolution_season(self, run_id: int, generation: int, season: int) -> None:
+        self._db.execute(
+            "INSERT INTO evolution_seasons (evolution_id, generation, season) VALUES (?, ?, ?)",
+            (run_id, generation, season),
+        )
+
+    def evolution_season(self, run_id: int, generation: int) -> int | None:
+        row = self._db.execute(
+            "SELECT season FROM evolution_seasons WHERE evolution_id = ? AND generation = ?",
+            (run_id, generation),
+        ).fetchone()
+        return row["season"] if row else None
+
+    def save_step(self, run_id: int, generation: int, bot: str, step: Step) -> None:
+        self._db.execute(
+            """INSERT INTO evolution_steps (evolution_id, generation, bot, version_id, problem)
+               VALUES (?, ?, ?, ?, ?)""",
+            (run_id, generation, bot, *step),
+        )
+
+    def steps(self, run_id: int) -> dict[tuple[int, str], Step]:
+        """(generation, bot) -> what happened. Steps that weren't reached yet are missing."""
+        rows = self._db.execute("SELECT * FROM evolution_steps WHERE evolution_id = ?", (run_id,))
+        return {(r["generation"], r["bot"]): Step(r["version_id"], r["problem"]) for r in rows}
 
     # --- requests to language models --------------------------------------------------------
 
