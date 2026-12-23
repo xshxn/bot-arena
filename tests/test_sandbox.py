@@ -181,7 +181,7 @@ def act(obs):
         os._exit(0)
     return {}
 """
-    with SandboxedBot(dies_on_second_turn) as bot:
+    with SandboxedBot(dies_on_second_turn, PATIENT) as bot:
         bot({"turn": 0})
         with monkeypatch.context() as patch:
             patch.setenv("DOCKER_HOST", "tcp://127.0.0.1:1")  # as if Docker had just stopped
