@@ -89,7 +89,17 @@ def test_missed_builds_are_explained():
     assert lazy.built == 0 and lazy.unspent >= 3 and lazy.not_built > 0
 
     stuck, _ = measure(play(never_leaves_home, do_nothing).replay)
-    assert stuck.built == 0 and stuck.home_blocked > 0 and stuck.not_built == 0
+    assert stuck.built == 0 and stuck.not_built == 0
+    assert stuck.blocked_by_own > 0 and stuck.blocked_by_enemy == 0
+
+
+def test_an_enemy_on_home_is_not_mistaken_for_the_bots_own_unit():
+    """A real bot once "fixed" its own unit's position because the report was unclear."""
+    replay = play(GREEDY, load_bot(BOTS_DIR / "blocker_bot.py"), GameConfig()).replay
+    victim, _ = measure(replay)
+    assert victim.blocked_by_enemy > 50 and victim.blocked_by_own == 0
+    line = f"an opposing unit stood on home: {victim.blocked_by_enemy}, 0"
+    assert line in report(replay, me=0)
 
 
 # --- the report -----------------------------------------------------------------------------
