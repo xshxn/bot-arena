@@ -9,6 +9,7 @@ arena leaderboard
 arena ask gpt-6-luna "Say hi"
 arena write gpt-6-luna --count 3
 arena show gpt-6-luna-1
+arena study gpt-6-luna-1
 arena season bots/*.py gpt-6-luna-1
 
 Bots run in Docker containers. Add --no-sandbox to run them directly in this process:
@@ -198,6 +199,24 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_study(args: argparse.Namespace) -> int:
+    from arena.agents import study
+
+    with Store(args.db) as store:
+        version = find_bot(store, args.bot)
+        season = args.season or store.last_rated_season()
+        if season is None or version.id not in store.ratings(season):
+            where = f"season {season}" if season else "any finished season"
+            raise ValueError(f"{version.bot} v{version.number} didn't play in {where}")
+        reports = study.loss_reports(store, season, version.id)
+    print(
+        f"{version.bot} v{version.number}, season {season}: {len(reports) or 'no'} losses to study"
+    )
+    for number, text in enumerate(reports, start=1):
+        print(f"\n--- loss {number} ---\n{_safe_to_print(text)}")
+    return 0
+
+
 def _safe_to_print(text: str) -> str:
     """Remove control characters. A terminal obeys some of them: they can hide or fake output."""
     return "".join(c for c in text if c.isprintable() or c in "\n\t")
@@ -260,7 +279,12 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("bot", help="its name, for example gpt-6-luna-1")
     c.set_defaults(func=cmd_show)
 
-    for command in (s, t, a, w, c):
+    d = sub.add_parser("study", help="explain a saved bot's losses in a season")
+    d.add_argument("bot", help="its name, for example gpt-6-luna-1")
+    d.add_argument("--season", type=int, help="default: the latest finished season")
+    d.set_defaults(func=cmd_study)
+
+    for command in (s, t, a, w, c, d):
         command.add_argument("--db", default=DEFAULT_DB, help=f"database (default {DEFAULT_DB})")
 
     v = sub.add_parser("verify", help="re-simulate a replay and check it is genuine")
