@@ -1,5 +1,6 @@
 """The model is always a fake here, so these tests cost nothing."""
 
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -8,13 +9,13 @@ from arena import cli
 from arena.agents import llm, writer
 from arena.agents.draft import BotDraft
 from arena.agents.llm import BudgetError, LLMError, MeteredLLM, Reply
-from arena.agents.prompt import first_messages
+from arena.agents.prompt import first_messages, revision_messages
 from arena.agents.trial import TrialMatch, judge, try_out
-from arena.agents.writer import MAX_TRIES, write_bot
+from arena.agents.writer import MAX_TRIES, revise_bot, write_bot
 from arena.engine.state import GameConfig
 from arena.match import load_bot, run_match
 from arena.runner.errors import SandboxError
-from arena.tournament.store import Store
+from arena.tournament.store import BotVersion, Rating, Store
 
 BOTS_DIR = Path(__file__).parent.parent / "bots"
 SMALL = GameConfig(width=12, height=12, max_turns=60)
@@ -209,6 +210,70 @@ def test_trouble_that_is_not_the_bots_fault_is_not_a_try(write, error):
     assert len(write.client.conversations) == 1
 
 
+# --- improving a bot ------------------------------------------------------------------------
+
+V1 = BotVersion(11, "m-1", "m", 1, "def act(obs): return 11", None, "I paint.")
+V2 = BotVersion(12, "m-1", "m", 2, "def act(obs): return 12", 11, "Hypothesis: a.\nChange: b.")
+IDEA = "Hypothesis: I get stuck.\nChange: I walk around."
+
+
+def test_the_model_sees_its_code_its_notes_and_its_losses():
+    system, user = revision_messages(V2, ["REPORT ONE", "REPORT TWO"], [V1, V2])
+    assert system == first_messages()[0]
+    for expected in (
+        "Territory — Game Rules",
+        "# Your bot (v2)\n\n```python\ndef act(obs): return 12\n```",
+        "- v1: I paint.\n- v2, a change to v1: Hypothesis: a. Change: b.",
+        "## Loss 1\n\nREPORT ONE",
+        "## Loss 2\n\nREPORT TWO",
+    ):
+        assert expected in user["content"]
+    # Only its current code is shown, never the example's or an older version's.
+    assert "return 11" not in user["content"]
+    assert (BOTS_DIR / "random_bot.py").read_text().strip() not in user["content"]
+
+
+def test_only_the_latest_notes_are_remembered():
+    history = [BotVersion(n, "m-1", "m", n, "", n - 1, f"idea {n}.") for n in range(1, 21)]
+    content = revision_messages(history[-1], ["r"], history)[1]["content"]
+    assert "idea 12." not in content
+    assert "- v13, a change to v12: idea 13." in content and "idea 20." in content
+
+
+@pytest.fixture
+def revise():
+    with Store(":memory:") as store:
+
+        def run(*texts, reports=("REPORT",)):
+            run.client = FakeClient(*texts)
+            llm = MeteredLLM(run.client, store, 1.0, sleep=lambda _: None)
+            return revise_bot(llm, V2, reports, [V1, V2], test=only_good_passes)
+
+        run.store = store
+        yield run
+
+
+def test_a_revision_goes_through_the_same_loop(revise):
+    result = revise(text(GOOD), text(BAD, IDEA), text(GOOD, IDEA))
+    assert "must start with 'Hypothesis:'" in result.tries[0].problem
+    assert [t.problem for t in result.tries[1:]] == ["It played badly.", None]
+    assert result.bot.notes == IDEA
+    assert [c.task for c in revise.store.calls()][-1] == "revise m-1 v2, try 3"
+    assert {c.model for c in revise.store.calls()} == {"m"}  # the bot's own author
+
+
+@pytest.mark.parametrize("version", [V1, V2])
+def test_returning_an_old_version_is_not_a_revision(revise, version):
+    result = revise(text(version.code, IDEA), text(GOOD, IDEA))
+    assert f"exactly the same as v{version.number}" in result.tries[0].problem
+    assert result.bot.code.strip() == GOOD
+
+
+def test_there_must_be_something_to_learn_from(revise):
+    with pytest.raises(ValueError, match="no losses"):
+        revise(reports=())
+
+
 # --- the commands ---------------------------------------------------------------------------
 
 
@@ -217,10 +282,9 @@ def arena(tmp_path, monkeypatch, capsys):
     """arena(command, ..., replies=[...]) runs a command and returns (exit code, out, err)."""
     monkeypatch.delenv("ARENA_DAILY_LIMIT", raising=False)
     # write_bot's own default test plays real matches; these tests are only about the commands.
-    real = writer.write_bot
-    monkeypatch.setattr(
-        writer, "write_bot", lambda *a, **options: real(*a, test=only_good_passes, **options)
-    )
+    for name in ("write_bot", "revise_bot"):
+        real = getattr(writer, name)
+        monkeypatch.setattr(writer, name, partial(real, test=only_good_passes))
 
     def run(*command, replies=()):
         monkeypatch.setattr(llm, "OpenCodeClient", lambda: FakeClient(*replies))
@@ -278,3 +342,34 @@ def test_find_bot_uses_the_newest_version_or_a_file(tmp_path):
         newest = store.add_version("m-1", "new", author="m")
         assert cli.find_bot(store, "m-1") == newest
         assert cli.find_bot(store, str(file)).bot == "mine"
+
+
+def test_revise_saves_a_new_version_with_its_parent_and_notes(arena):
+    with Store(arena.db) as store:
+        mine = store.add_version("m-1", BAD, author="m", notes="I paint.")
+        rival = store.add_version("rival", "x")
+        store.record_match(1, (mine.id, rival.id), run_match((RANDOM, GREEDY), config=SMALL))
+        store.save_ratings(1, {v.id: Rating(25, 8, 1) for v in (mine, rival)})
+
+    code, out, _ = arena("revise", "m-1", replies=[text(GOOD, IDEA)])
+    assert code == 0 and "saved as v2" in out and IDEA in out
+    with Store(arena.db) as store:
+        _, new = store.versions("m-1")
+        assert (new.parent_id, new.notes, new.author) == (mine.id, IDEA, "m")
+
+    code, out, _ = arena("revise", "rival")
+    assert code == 2  # written by a human
+    code, _, err = arena("revise", "m-1")
+    assert code == 2 and "v2 didn't play in season 1" in err
+
+
+def test_a_failed_revision_is_not_saved(arena):
+    with Store(arena.db) as store:
+        mine = store.add_version("m-1", BAD, author="m")
+        rival = store.add_version("rival", "x")
+        store.record_match(1, (mine.id, rival.id), run_match((RANDOM, GREEDY), config=SMALL))
+        store.save_ratings(1, {v.id: Rating(25, 8, 1) for v in (mine, rival)})
+    code, out, _ = arena("revise", "m-1", replies=["no"] * MAX_TRIES)
+    assert code == 1 and "not saved" in out
+    with Store(arena.db) as store:
+        assert len(store.versions("m-1")) == 1

@@ -1,4 +1,4 @@
-"""What we tell a model when we ask it for a bot.
+"""What we tell a model when we ask it for a bot, or for a better version of one.
 
 The rules and the bot format come straight from docs/, so the prompt can't disagree with them.
 The only example is the random bot: it shows the format without giving away a strategy. If the
@@ -7,9 +7,11 @@ model saw a strong bot, we couldn't tell its own ideas from a copy.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from arena.agents.llm import Message
+from arena.tournament.store import BotVersion
 
 ROOT = Path(__file__).parents[3]
 RULES = ROOT / "docs" / "GAME_RULES.md"
@@ -49,6 +51,37 @@ def act(obs: dict) -> dict:
 Write no other code blocks. The code must be complete, because it is run exactly as you wrote it."""
 
 
+REVISE_TASK = """\
+# Your task
+
+You wrote the bot above. Improve it, so that it wins more matches against many different bots, \
+not only against the ones in these reports.
+
+1. Compare your numbers with the enemy's in each report. What do the losses have in common?
+2. Decide on the ONE weakness that costs you the most, and find what causes it in your code.
+3. Fix that. Keep what already works: a small change that works beats a complete rewrite.
+
+- Your notes show what you have already tried. Don't repeat an idea that is in them.
+- The bot must never crash or run out of time.
+- Use only the Python standard library. Given the same observations, it must make the same moves.
+
+# Format of your reply
+
+Hypothesis: why the bot loses, in one or two sentences, using numbers from the reports.
+
+Change: what you change in the code to fix it, in one or two sentences.
+
+```python
+def act(obs: dict) -> dict:
+    ...
+```
+
+Write no other code blocks. The code must be the complete new bot, because it is run exactly as \
+you wrote it."""
+
+MAX_NOTES = 8  # versions to remember; older ones matter less, and every note costs tokens
+
+
 def first_messages() -> list[Message]:
     """The start of a conversation that asks for a new bot."""
     # What never changes comes first: providers charge less for a beginning they've seen before.
@@ -58,6 +91,38 @@ def first_messages() -> list[Message]:
         f"# Example bot\n\n```python\n{EXAMPLE.read_text()}```",
         TASK,
     ]
+    return _conversation(parts)
+
+
+def revision_messages(
+    bot: BotVersion, reports: Sequence[str], history: Sequence[BotVersion]
+) -> list[Message]:
+    """The start of a conversation that asks for a better version of `bot`.
+
+    Each revision is a new conversation, so the model remembers nothing by itself. `history` is
+    its memory: every version of this bot, with the notes the model wrote about it at the time.
+    """
+    numbers = {version.id: version.number for version in history}
+    notes = []
+    for version in history[-MAX_NOTES:]:
+        origin = numbers.get(version.parent_id)
+        changed = f", a change to v{origin}" if origin else ""
+        notes.append(f"- v{version.number}{changed}: {' '.join(version.notes.split())}")
+    return _conversation(
+        [
+            RULES.read_text(),
+            BOT_API.read_text(),
+            f"# Your bot (v{bot.number})\n\n```python\n{bot.code.strip()}\n```",
+            "# Your notes\n\nWhat you wrote about each version when you made it, oldest first:\n\n"
+            + "\n".join(notes),
+            "# Matches your bot lost\n\nEach one was against a different bot.",
+            *(f"## Loss {number}\n\n{text}" for number, text in enumerate(reports, start=1)),
+            REVISE_TASK,
+        ]
+    )
+
+
+def _conversation(parts: Sequence[str]) -> list[Message]:
     return [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": "\n\n".join(part.strip() for part in parts)},

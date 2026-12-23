@@ -1,4 +1,4 @@
-"""The agent that writes a bot: ask, test, explain what went wrong, ask again.
+"""The agent that writes and improves bots: ask, test, explain what went wrong, ask again.
 
 The model never sees the arena's code and can't run anything itself. All it gets is the
 conversation, which grows with each try: its own reply, then what we found wrong with it.
@@ -6,13 +6,14 @@ conversation, which grows with each try: its own reply, then what we found wrong
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from arena.agents.draft import BotDraft, DraftError, read_draft
+from arena.agents.draft import Draft, DraftError, read_draft, read_revision
 from arena.agents.llm import Message, MeteredLLM, Reply
-from arena.agents.prompt import first_messages
+from arena.agents.prompt import first_messages, revision_messages
 from arena.agents.trial import try_out
+from arena.tournament.store import BotVersion
 
 MAX_TRIES = 4
 
@@ -20,7 +21,7 @@ MAX_TRIES = 4
 @dataclass(frozen=True)
 class Try:
     reply: Reply
-    draft: BotDraft | None  # None if the reply had no usable bot in it
+    draft: Draft | None  # None if the reply had no usable bot in it
     problem: str | None  # None if the bot passed
 
 
@@ -29,7 +30,7 @@ class WriteResult:
     tries: tuple[Try, ...]
 
     @property
-    def bot(self) -> BotDraft | None:
+    def bot(self) -> Draft | None:
         """The bot that passed, or None if every try failed."""
         last = self.tries[-1]
         return last.draft if last.problem is None else None
@@ -55,25 +56,70 @@ def write_bot(
     Raises LLMError if the model can't be reached or the budget is used up, and SandboxError if
     Docker fails: neither is the bot's fault, so neither should use up a try.
     """
+    return _ask_until_it_works(
+        llm, model, first_messages(), read_draft, test, f"write {name}", max_tries, on_try
+    )
+
+
+def revise_bot(
+    llm: MeteredLLM,
+    bot: BotVersion,
+    reports: Sequence[str],
+    history: Sequence[BotVersion],
+    max_tries: int = MAX_TRIES,
+    test: Callable[[str], str | None] = try_out,
+    on_try: Callable[[int, Try], None] = lambda number, attempt: None,
+) -> WriteResult:
+    """Have a bot's own model improve it, using reports on its losses and its notes on earlier
+    versions. Raises the same errors as write_bot.
+
+    The result works and beats the example bot. Whether it is better than `bot` isn't known yet.
+    """
+    if not reports:
+        raise ValueError(f"{bot.bot} v{bot.number} has no losses to learn from")
+    known = {version.code.strip(): version.number for version in [*history, bot]}
+
+    def read_new_version(reply: Reply) -> Draft:
+        draft = read_revision(reply)
+        if number := known.get(draft.code.strip()):
+            raise DraftError(f"your code is exactly the same as v{number}, so nothing would change")
+        return draft
+
+    task = f"revise {bot.bot} v{bot.number}"
+    messages = revision_messages(bot, reports, history)
+    return _ask_until_it_works(
+        llm, bot.author, messages, read_new_version, test, task, max_tries, on_try
+    )
+
+
+def _ask_until_it_works(
+    llm: MeteredLLM,
+    model: str,
+    messages: list[Message],
+    read: Callable[[Reply], Draft],
+    test: Callable[[str], str | None],
+    task: str,
+    max_tries: int,
+    on_try: Callable[[int, Try], None],
+) -> WriteResult:
     if max_tries < 1:
         raise ValueError("max_tries must be at least 1")
-    messages = first_messages()
     tries: list[Try] = []
     for number in range(1, max_tries + 1):
-        reply = llm.ask(model, messages, task=f"write {name}, try {number}")
-        attempt = _check(reply, test)
+        reply = llm.ask(model, messages, task=f"{task}, try {number}")
+        attempt = _check(reply, read, test)
         tries.append(attempt)
         on_try(number, attempt)
         if attempt.problem is None:
             break
-        messages += _feedback(attempt)
+        messages = messages + _feedback(attempt)
     return WriteResult(tuple(tries))
 
 
-def _check(reply: Reply, test: Callable[[str], str | None]) -> Try:
+def _check(reply: Reply, read: Callable[[Reply], Draft], test: Callable[[str], str | None]) -> Try:
     """The cheap check comes first: only code that looks right is worth starting matches for."""
     try:
-        draft = read_draft(reply)
+        draft = read(reply)
     except DraftError as error:
         return Try(reply, None, f"There is a problem with your reply: {error}.")
     return Try(reply, draft, test(draft.code))
@@ -87,6 +133,6 @@ def _feedback(attempt: Try) -> list[Message]:
         {
             "role": "user",
             "content": f"{attempt.problem}\n\nFind the cause and fix it. Reply in the same format "
-            "as before: one short paragraph, then the complete bot in one code block.",
+            "as before, with the complete bot in one code block.",
         },
     ]
