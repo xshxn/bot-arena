@@ -18,7 +18,21 @@ How untrusted bots are contained: [docs/SANDBOX.md](docs/SANDBOX.md).
 - [x] **Phase 1** — deterministic game engine, bot protocol, verifiable replays, baseline bots
 - [x] **Phase 2** — every bot runs in a locked-down Docker container, tested with [deliberately malicious bots](bots/evil)
 - [x] Tournaments — matches run in parallel, every result and replay is saved, bots get skill ratings
-- [ ] Phase 4+ — LLM agents that write and improve bots
+- [x] LLM agents that write a bot, test it in the sandbox and fix their own mistakes
+- [ ] LLM agents that study their losses and improve their bots
+
+### Bots written by LLMs
+
+Claude Haiku 5.5 and GPT 6 Luna each wrote three bots from the rules and one example, the random
+bot. Then they played a 480-match season against the ten hand-written bots below:
+
+| Model | Places (of 16) | Average score | Matches won | Cost per bot |
+|---|---|---|---|---|
+| GPT 6 Luna | 2, 4, 9 | 24.1 | 126 of 180 | $0.0009 |
+| Claude Haiku 5.5 | 6, 7, 10 | 16.3 | 96 of 180 | $0.0010 |
+
+None of them had a failed turn, and none finished above `collector_bot`. Three bots per model is a
+small sample, so this is a hint about the models, not proof.
 
 ### Baselines
 
@@ -55,5 +69,11 @@ uv run arena match bots/evil/infinite_loop.py bots/random_bot.py  # watch it for
 uv run arena bench bots/greedy_bot.py bots/random_bot.py --seeds 25 --no-sandbox  # faster
 uv run arena season bots/*.py --matches 500  # every bot against every other
 uv run arena leaderboard
+
+# Have a model write a bot. Needs OPENCODE_API_KEY in .env; stops at $1 a day.
+uv run --env-file .env arena write gpt-6-luna
+uv run arena show gpt-6-luna-1
+uv run arena season bots/*.py gpt-6-luna-1
+
 uv run pytest
 ```
