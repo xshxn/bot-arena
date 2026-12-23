@@ -17,13 +17,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+import httpx2
 import openai
 
 from arena.tournament.store import Store
 
 BASE_URL = "https://opencode.ai/inference/openai/v1"
-TIMEOUT_SECONDS = 180.0  # models that think before answering can take minutes
+SILENCE_SECONDS = 90.0  # give up if nothing arrives for this long; thinking can look like silence
+TOTAL_SECONDS = 300.0  # give up on a reply that is still going after this long
 MAX_OUTPUT_TOKENS = 16_000  # includes thinking; also limits what a single request can cost
+# How long to think before answering. Thinking is billed as output, and left to themselves some
+# cheap models think until they hit a limit and never answer. The same for all models, to be fair.
+EFFORT = "low"
 DEFAULT_DAILY_LIMIT = 1.00  # US dollars
 ATTEMPTS = 3
 RETRY_SECONDS = 2.0  # doubles after each failure
@@ -60,7 +65,11 @@ class Client(Protocol):
 
 
 class OpenCodeClient:
-    """Any text model on OpenCode, through its OpenAI-compatible API."""
+    """Any text model on OpenCode, through its OpenAI-compatible API.
+
+    Replies are streamed: they arrive in small pieces while the model writes. Waiting for the
+    whole reply at once made long ones stall until they timed out.
+    """
 
     def __init__(self, api_key: str | None = None, http_client: object | None = None) -> None:
         api_key = api_key or os.environ.get("OPENCODE_API_KEY")
@@ -69,7 +78,7 @@ class OpenCodeClient:
         self._api = openai.OpenAI(
             api_key=api_key,
             base_url=BASE_URL,
-            timeout=TIMEOUT_SECONDS,
+            timeout=SILENCE_SECONDS,
             # The library would retry without telling us, and each retry can cost money.
             max_retries=0,
             http_client=http_client,
@@ -77,13 +86,11 @@ class OpenCodeClient:
 
     def complete(self, model: str, messages: list[Message]) -> Reply:
         try:
-            response = self._api.chat.completions.create(
-                model=model, messages=messages, max_tokens=MAX_OUTPUT_TOKENS
-            )
-        except openai.APITimeoutError:
+            return self._stream(model, messages)
+        except (openai.APITimeoutError, httpx2.TimeoutException):
             # It was probably still writing, so we may pay for an answer we never saw.
-            raise LLMError(f"no reply within {TIMEOUT_SECONDS:g}s", charged=True) from None
-        except openai.APIConnectionError as error:
+            raise LLMError(f"silent for {SILENCE_SECONDS:g}s", charged=True) from None
+        except (openai.APIConnectionError, httpx2.TransportError) as error:
             raise LLMError(f"connection failed: {error}", retry=True, charged=True) from None
         except openai.APIStatusError as error:
             raise LLMError(
@@ -92,14 +99,31 @@ class OpenCodeClient:
         except openai.OpenAIError as error:
             raise LLMError(f"unreadable reply: {error}", charged=True) from None
 
-        usage = response.usage
-        if not response.choices or usage is None:
-            raise LLMError("the reply had no content", charged=True)
-        choice = response.choices[0]
+    def _stream(self, model: str, messages: list[Message]) -> Reply:
+        deadline = time.monotonic() + TOTAL_SECONDS
+        pieces: list[str] = []
+        finish = usage = None
+        with self._api.chat.completions.create(
+            model=model,
+            messages=messages,
+            max_tokens=MAX_OUTPUT_TOKENS,
+            reasoning_effort=EFFORT,
+            stream=True,
+            stream_options={"include_usage": True},  # sends the cost with the last piece
+        ) as stream:
+            for chunk in stream:
+                usage = chunk.usage or usage
+                if chunk.choices:
+                    pieces.append(chunk.choices[0].delta.content or "")
+                    finish = chunk.choices[0].finish_reason or finish
+                if time.monotonic() > deadline:
+                    raise LLMError(f"still writing after {TOTAL_SECONDS:g}s", charged=True)
+        if finish is None or usage is None:
+            raise LLMError("the reply stopped in the middle", retry=True, charged=True)
         cost = getattr(usage, "cost", None)  # OpenCode's own addition to the OpenAI format
         return Reply(
-            text=choice.message.content or "",
-            truncated=choice.finish_reason == "length",
+            text="".join(pieces),
+            truncated=finish == "length",
             input_tokens=usage.prompt_tokens,
             output_tokens=usage.completion_tokens,
             cost=float(cost) if isinstance(cost, int | float) else None,
