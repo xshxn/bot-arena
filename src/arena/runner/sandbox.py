@@ -231,6 +231,9 @@ class SandboxedBot:
             if readable:
                 chunk = os.read(self._from_bot, 65536)
                 if not chunk:
+                    # If Docker itself stopped, every container dies, and no bot is to blame.
+                    if not _docker_is_running():
+                        raise SandboxError("Docker stopped in the middle of the match")
                     raise BotDisqualifiedError("its process died (out of memory, or it exited)")
                 self._incoming += chunk
             if writable:
@@ -238,6 +241,14 @@ class SandboxedBot:
                 with contextlib.suppress(BrokenPipeError, BlockingIOError):
                     sent = os.write(self._to_bot, self._outgoing[:65536])
                     del self._outgoing[:sent]
+
+
+def _docker_is_running() -> bool:
+    try:
+        command = ["docker", "version", "--format", "{{.Server.Version}}"]
+        return subprocess.run(command, capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def _parse(line: bytes) -> dict[str, Any] | None:

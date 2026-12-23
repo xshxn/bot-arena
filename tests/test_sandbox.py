@@ -173,6 +173,22 @@ def test_broken_docker_stops_the_match_instead_of_blaming_the_bot(monkeypatch):
         fight("greedy_bot.py")
 
 
+def test_docker_stopping_mid_match_is_not_blamed_on_the_bot(monkeypatch):
+    dies_on_second_turn = """
+import os
+def act(obs):
+    if obs["turn"] == 1:
+        os._exit(0)
+    return {}
+"""
+    with SandboxedBot(dies_on_second_turn) as bot:
+        bot({"turn": 0})
+        with monkeypatch.context() as patch:
+            patch.setenv("DOCKER_HOST", "tcp://127.0.0.1:1")  # as if Docker had just stopped
+            with pytest.raises(SandboxError, match="Docker stopped"):
+                bot({"turn": 1})
+
+
 def test_terminal_escape_codes_are_removed_from_errors():
     source = "def act(obs): raise ValueError('\\x1b[2Jhi')"
     with SandboxedBot(source, PATIENT) as bot, pytest.raises(BotError) as caught:
