@@ -6,14 +6,14 @@ conversation, which grows with each try: its own reply, then what we found wrong
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from arena.agents.draft import Draft, DraftError, read_draft, read_revision
 from arena.agents.llm import Message, MeteredLLM, Reply
 from arena.agents.prompt import first_messages, revision_messages
 from arena.agents.trial import try_out
-from arena.tournament.store import BotVersion
+from arena.tournament.store import BotVersion, Verdict
 
 MAX_TRIES = 4
 
@@ -66,6 +66,7 @@ def revise_bot(
     bot: BotVersion,
     reports: Sequence[str],
     history: Sequence[BotVersion],
+    verdicts: Mapping[int, Verdict],
     max_tries: int = MAX_TRIES,
     test: Callable[[str], str | None] = try_out,
     on_try: Callable[[int, Try], None] = lambda number, attempt: None,
@@ -73,7 +74,8 @@ def revise_bot(
     """Have a bot's own model improve it, using reports on its losses and its notes on earlier
     versions. Raises the same errors as write_bot.
 
-    The result works and beats the example bot. Whether it is better than `bot` isn't known yet.
+    The result works and beats the example bot. Whether it is better than `bot` is for
+    tournament/gate.py to find out.
     """
     if not reports:
         raise ValueError(f"{bot.bot} v{bot.number} has no losses to learn from")
@@ -86,7 +88,7 @@ def revise_bot(
         return draft
 
     task = f"revise {bot.bot} v{bot.number}"
-    messages = revision_messages(bot, reports, history)
+    messages = revision_messages(bot, reports, history, verdicts)
     return _ask_until_it_works(
         llm, bot.author, messages, read_new_version, test, task, max_tries, on_try
     )

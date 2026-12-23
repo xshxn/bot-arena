@@ -7,11 +7,11 @@ model saw a strong bot, we couldn't tell its own ideas from a copy.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from arena.agents.llm import Message
-from arena.tournament.store import BotVersion
+from arena.tournament.store import BotVersion, Verdict
 
 ROOT = Path(__file__).parents[3]
 RULES = ROOT / "docs" / "GAME_RULES.md"
@@ -61,7 +61,8 @@ not only against the ones in these reports.
 2. Decide on the ONE weakness that costs you the most, and find what causes it in your code.
 3. Fix that. Keep what already works: a small change that works beats a complete rewrite.
 
-- Your notes show what you have already tried. Don't repeat an idea that is in them.
+- Your notes show what you have already tried and whether it helped. A rejected version is no \
+longer in use: don't repeat its idea, and use the result to question the hypothesis behind it.
 - The bot must never crash or run out of time.
 - Use only the Python standard library. Given the same observations, it must make the same moves.
 
@@ -95,19 +96,27 @@ def first_messages() -> list[Message]:
 
 
 def revision_messages(
-    bot: BotVersion, reports: Sequence[str], history: Sequence[BotVersion]
+    bot: BotVersion,
+    reports: Sequence[str],
+    history: Sequence[BotVersion],
+    verdicts: Mapping[int, Verdict],
 ) -> list[Message]:
     """The start of a conversation that asks for a better version of `bot`.
 
     Each revision is a new conversation, so the model remembers nothing by itself. `history` is
     its memory: every version of this bot, with the notes the model wrote about it at the time.
+    `verdicts` adds how each one turned out: without that, it couldn't tell good ideas from bad.
     """
     numbers = {version.id: version.number for version in history}
     notes = []
     for version in history[-MAX_NOTES:]:
         origin = numbers.get(version.parent_id)
         changed = f", a change to v{origin}" if origin else ""
-        notes.append(f"- v{version.number}{changed}: {' '.join(version.notes.split())}")
+        note = f"- v{version.number}{changed}: {' '.join(version.notes.split())}"
+        if verdict := verdicts.get(version.id):
+            decision = "kept" if verdict.accepted else "rejected"
+            note += f" Result: {decision}. It {verdict.reason}."
+        notes.append(note)
     return _conversation(
         [
             RULES.read_text(),

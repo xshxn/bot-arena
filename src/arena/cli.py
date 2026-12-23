@@ -11,6 +11,7 @@ arena write gpt-6-luna --count 3
 arena show gpt-6-luna-1
 arena study gpt-6-luna-1
 arena revise gpt-6-luna-1
+arena judge gpt-6-luna-1@2
 arena season bots/*.py gpt-6-luna-1
 
 Bots run in Docker containers. Add --no-sandbox to run them directly in this process:
@@ -31,6 +32,7 @@ from arena.engine.state import GameConfig
 from arena.match import Bot, benchmark, load_bot, run_match
 from arena.runner.errors import SandboxError
 from arena.runner.sandbox import SandboxedBot
+from arena.tournament.gate import judge_version, other_bots
 from arena.tournament.season import run_season, standings
 from arena.tournament.store import BotVersion, Store
 
@@ -87,13 +89,21 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 def find_bot(store: Store, bot: str) -> BotVersion:
-    """A .py file, which is saved if it's new, or the name of a saved bot (its newest version)."""
+    """A .py file, which is saved if it's new, or the name of a saved bot.
+
+    That means the version in use; add @2 for version 2, whatever became of it."""
     if bot.endswith(".py"):
         return store.add_version(Path(bot).stem, Path(bot).read_text())
-    versions = store.versions(bot)
-    if not versions:
-        raise ValueError(f"there is no saved bot called {bot!r} (files must end in .py)")
-    return versions[-1]
+    name, at, number = bot.partition("@")
+    current = store.current(name)
+    if current is None:
+        raise ValueError(f"there is no saved bot called {name!r} (files must end in .py)")
+    if not at:
+        return current
+    for version in store.versions(name):
+        if str(version.number) == number:
+            return version
+    raise ValueError(f"{name} has no version {number!r}")
 
 
 def cmd_season(args: argparse.Namespace) -> int:
@@ -193,7 +203,10 @@ def cmd_write(args: argparse.Namespace) -> int:
 def cmd_show(args: argparse.Namespace) -> int:
     with Store(args.db) as store:
         version = find_bot(store, args.bot)
+        verdict = store.verdicts(version.bot).get(version.id)
     print(f"# {version.bot} v{version.number}, by {version.author}")
+    if verdict:
+        print(f"# {'kept' if verdict.accepted else 'rejected'}: it {verdict.reason}")
     for line in _safe_to_print(version.notes).splitlines():
         print(f"# {line}")
     print(f"\n{_safe_to_print(version.code)}")
@@ -213,7 +226,9 @@ def cmd_revise(args: argparse.Namespace) -> int:
         ai = llm.MeteredLLM(llm.OpenCodeClient(), store)
         print(f"{version.bot} v{version.number}, {len(reports)} losses from season {season}")
         try:
-            result = writer.revise_bot(ai, version, reports, history, on_try=_show_try)
+            result = writer.revise_bot(
+                ai, version, reports, history, store.verdicts(version.bot), on_try=_show_try
+            )
         except llm.LLMError as error:
             print(f"error: {_safe_to_print(str(error))}", file=sys.stderr)
             return 2
@@ -223,8 +238,39 @@ def cmd_revise(args: argparse.Namespace) -> int:
         new = store.add_version(
             version.bot, result.bot.code, version.author, version.id, result.bot.notes
         )
-        print(f"  saved as v{new.number} ({_cost(result.cost)}), not yet compared with the old one")
-        print(_safe_to_print(new.notes))
+        print(f"  saved as v{new.number} ({_cost(result.cost)})\n{_safe_to_print(new.notes)}")
+        return _judge(store, version, new, season)
+
+
+def cmd_judge(args: argparse.Namespace) -> int:
+    with Store(args.db) as store:
+        new = find_bot(store, args.bot)
+        if new.parent_id is None:
+            raise ValueError(f"{new.bot} v{new.number} isn't a change to an older version")
+        if new.id in store.verdicts(new.bot):
+            raise ValueError(f"{new.bot} v{new.number} was judged already")
+        season = args.season or store.last_rated_season()
+        if season is None:
+            raise ValueError("there is no finished season to take the other bots from")
+        return _judge(store, store.version(new.parent_id), new, season)
+
+
+def _judge(store: Store, old: BotVersion, new: BotVersion, season: int) -> int:
+    """Find out whether `new` is better than `old`, save the verdict and print it."""
+    others = other_bots(store, season, new.bot)
+    try:
+        verdict = judge_version(
+            old, new, others, on_step=lambda text: print(f"  playing {text}...", flush=True)
+        )
+    except KeyboardInterrupt:
+        print(
+            f"stopped: v{old.number} stays in use. To judge v{new.number} later: "
+            f"arena judge {new.bot}@{new.number}",
+            file=sys.stderr,
+        )
+        return 130
+    store.save_verdict(new.id, verdict)
+    print(f"v{new.number} {'KEPT' if verdict.accepted else 'REJECTED'}: it {verdict.reason}")
     return 0
 
 
@@ -327,12 +373,19 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--season", type=int, help="default: the latest finished season")
     d.set_defaults(func=cmd_study)
 
-    r = sub.add_parser("revise", help="have a bot's model improve it (costs money)")
+    r = sub.add_parser(
+        "revise", help="have a bot's model improve it, and test the result (costs money)"
+    )
     r.add_argument("bot", help="its name, for example gpt-6-luna-1")
     r.add_argument("--season", type=int, help="learn from this one (default: the latest)")
     r.set_defaults(func=cmd_revise)
 
-    for command in (s, t, a, w, c, d, r):
+    j = sub.add_parser("judge", help="test if a new version is better than the one it came from")
+    j.add_argument("bot", help="name and version, for example gpt-6-luna-1@2")
+    j.add_argument("--season", type=int, help="take the other bots from this one")
+    j.set_defaults(func=cmd_judge)
+
+    for command in (s, t, a, w, c, d, r, j):
         command.add_argument("--db", default=DEFAULT_DB, help=f"database (default {DEFAULT_DB})")
 
     v = sub.add_parser("verify", help="re-simulate a replay and check it is genuine")
