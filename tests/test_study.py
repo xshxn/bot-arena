@@ -5,14 +5,19 @@ import pytest
 from arena import cli
 from arena.agents.study import (
     BLOCKED,
+    EDGE,
+    ENEMY_SAME,
+    ENEMY_THERE,
     NEW,
     OWN,
+    OWN_SAME,
+    OWN_THERE,
     STILL,
     TAKEN,
-    loss_reports,
     measure,
     pick_losses,
     report,
+    study_season,
 )
 from arena.engine.state import GameConfig
 from arena.match import load_bot, run_match
@@ -54,6 +59,8 @@ def test_each_unit_turn_is_counted_as_what_it_was():
     assert other.uses == {STILL: 12}
     assert me.cells == [3, 4, 4, 4, 5]
     assert me.units == [3] * 5
+    assert me.failures == {OWN_THERE: 1}
+    assert me.away == 0 and me.stuck == 0
 
 
 @pytest.mark.parametrize("seed", range(4))
@@ -65,11 +72,50 @@ def test_the_counts_add_up_to_the_real_result(seed):
         assert side.cells[-1] == outcome.result.scores[p]
         assert side.units[-1] == 3 + side.built
         assert side.collected == 3 * side.built + side.unspent
+        assert side.energy[-1] == side.collected and len(side.energy) == len(side.cells)
+        assert side.failures.total() == side.uses[BLOCKED]
         # Every unit is counted once per turn, except on the turn it is built.
         assert side.uses.total() == sum(side.units[1:]) - side.built
         # Cells only change hands by being painted. Building paints home, which moves don't cover.
         by_moving = 3 + side.uses[NEW] + side.uses[TAKEN] - enemy.uses[TAKEN]
         assert abs(side.cells[-1] - by_moving) <= side.built + enemy.built
+
+
+def walks(*moves):
+    """Replays a list of moves, one dict of unit -> direction per turn."""
+
+    def bot(obs):
+        return {"moves": moves[obs["turn"]] if obs["turn"] < len(moves) else {}}
+
+    return bot
+
+
+def test_the_cause_of_every_failed_move_is_found():
+    """Player 0's units 0, 1, 2 start at (2,2), (3,2), (2,3); on this board player 1's are at
+    (9,9), (8,9), (9,8)."""
+    me, _ = measure(play(walks({"1": "S", "2": "E"}), do_nothing, QUIET).replay)
+    assert me.failures == {OWN_SAME: 2}  # both want (3,3)
+    me, _ = measure(play(walks({"0": "E"}), do_nothing, QUIET).replay)
+    assert me.failures == {OWN_THERE: 1}
+    me, _ = measure(play(walks(*[{"0": "W"}] * 4), do_nothing, QUIET).replay)
+    assert me.failures == {EDGE: 2}  # two steps to the edge, then it can't go on
+    # A failed move makes the unit behind it fail as well.
+    me, _ = measure(play(walks(*[{"0": "E", "1": "W"}]), do_nothing, QUIET).replay)
+    assert me.failures == {OWN_THERE: 2}
+
+
+def test_a_standoff_with_the_enemy_is_recognised():
+    config = GameConfig(
+        width=7, height=6, max_turns=12, initial_energy_pairs=0, energy_every=99, start_units=1
+    )
+    # Homes are (2,2) and (4,3). Player 1 moves up to (4,2): one free cell, (3,2), between them.
+    first = walks({}, *[{"0": "E"}] * 11)
+    second = walks({"1": "N"}, *[{"1": "W"}] * 8, {}, {}, {})
+    me, other = measure(play(first, second, config).replay)
+    assert me.failures[ENEMY_SAME] == other.failures[ENEMY_SAME] == 8
+    assert (me.stuck, me.longest_stuck) == (other.stuck, other.longest_stuck) == (8, 8)
+    # Then the enemy stops trying. Unit 0 gets the cell, and now the enemy itself is in the way.
+    assert me.failures[ENEMY_THERE] == 2
 
 
 def test_missed_builds_are_explained():
@@ -110,7 +156,7 @@ def test_a_report_is_short_and_shows_both_players():
     assert text.startswith("You lost ")
     assert "always had fewer cells" in text
     assert "\n60 | " in text and "\n100 | " not in text  # this game had 60 turns
-    assert len(text) < 1600  # about 400 tokens
+    assert len(text) < 2600  # about 650 tokens
 
 
 def test_both_players_get_the_same_facts_from_their_own_side():
@@ -185,15 +231,36 @@ def season(tmp_path):
 
 def test_reports_come_from_the_store_without_naming_the_opponent(season):
     _, store, mine, rival = season
-    (text,) = loss_reports(store, 1, mine.id)
-    assert text.startswith("You lost ") and "secret" not in text
-    assert loss_reports(store, 1, rival.id) == []
+    overview, (text,) = study_season(store, 1, mine.id)
+    assert text.startswith("You lost ") and "secret" not in text + overview
+    assert study_season(store, 1, rival.id).losses == []
+
+
+def test_the_overview_compares_wins_with_losses(season):
+    _, store, mine, rival = season
+    overview = study_season(store, 1, mine.id).overview
+    assert "won 0 of 2 matches. It lost at least once to 1 of 1 opponents" in overview
+    assert "won 0 of 1 as player 0" in overview and "0 of 1 as player 1" in overview
+    winner = study_season(store, 1, rival.id).overview
+    assert "won 2 of 2 matches" in winner
+
+    def row(text, name):
+        return next(line for line in text.splitlines() if line.startswith(name)).split(" | ")[1:]
+
+    wins, losses = row(overview, "painted cells at the end")
+    assert wins == "-"  # no matches to average
+    mean = [
+        sum(m.scores[m.versions.index(v.id)] for m in store.matches(1)) / 2 for v in (mine, rival)
+    ]
+    assert losses == f"{mean[0]:.0f}, {mean[1]:.0f}"
+    assert row(winner, "painted cells at the end") == [f"{mean[1]:.0f}, {mean[0]:.0f}", "-"]
 
 
 def test_the_study_command(season, capsys):
     path, *_ = season
     assert cli.main(["study", "mine", "--db", str(path)]) == 0
-    assert "You lost " in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "You lost " in out and "Your bot won 0 of 2" in out
     assert cli.main(["study", "secret_plan_bot", "--db", str(path)]) == 0
     assert "no losses" in capsys.readouterr().out
     assert cli.main(["study", "mine", "--season", "5", "--db", str(path)]) == 2

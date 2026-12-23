@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from arena.agents.draft import Draft, DraftError, read_draft, read_revision
 from arena.agents.llm import Message, MeteredLLM, Reply
 from arena.agents.prompt import first_messages, revision_messages
+from arena.agents.study import Study
 from arena.agents.trial import try_out
 from arena.tournament.store import BotVersion, Verdict
 
@@ -64,20 +65,20 @@ def write_bot(
 def revise_bot(
     llm: MeteredLLM,
     bot: BotVersion,
-    reports: Sequence[str],
+    study: Study,
     history: Sequence[BotVersion],
     verdicts: Mapping[int, Verdict],
     max_tries: int = MAX_TRIES,
     test: Callable[[str], str | None] = try_out,
     on_try: Callable[[int, Try], None] = lambda number, attempt: None,
 ) -> WriteResult:
-    """Have a bot's own model improve it, using reports on its losses and its notes on earlier
+    """Have a bot's own model improve it, using a study of its last season and its notes on earlier
     versions. Raises the same errors as write_bot.
 
     The result works and beats the example bot. Whether it is better than `bot` is for
     tournament/gate.py to find out.
     """
-    if not reports:
+    if not study.losses:
         raise ValueError(f"{bot.bot} v{bot.number} has no losses to learn from")
     known = {version.code.strip(): version.number for version in [*history, bot]}
 
@@ -88,7 +89,7 @@ def revise_bot(
         return draft
 
     task = f"revise {bot.bot} v{bot.number}"
-    messages = revision_messages(bot, reports, history, verdicts)
+    messages = revision_messages(bot, study, history, verdicts)
     return _ask_until_it_works(
         llm, bot.author, messages, read_new_version, test, task, max_tries, on_try
     )

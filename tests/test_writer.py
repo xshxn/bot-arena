@@ -10,6 +10,7 @@ from arena.agents import llm, writer
 from arena.agents.draft import BotDraft
 from arena.agents.llm import BudgetError, LLMError, MeteredLLM, Reply
 from arena.agents.prompt import first_messages, revision_messages
+from arena.agents.study import Study
 from arena.agents.trial import TrialMatch, judge, try_out
 from arena.agents.writer import MAX_TRIES, revise_bot, write_bot
 from arena.engine.state import GameConfig
@@ -218,12 +219,15 @@ IDEA = "Hypothesis: I get stuck.\nChange: I walk around."
 
 
 def test_the_model_sees_its_code_its_notes_and_its_losses():
-    system, user = revision_messages(V2, ["REPORT ONE", "REPORT TWO"], [V1, V2], {})
+    system, user = revision_messages(
+        V2, Study("OVERVIEW", ["REPORT ONE", "REPORT TWO"]), [V1, V2], {}
+    )
     assert system == first_messages()[0]
     for expected in (
         "Territory — Game Rules",
         "# Your bot (v2)\n\n```python\ndef act(obs): return 12\n```",
         "- v1: I paint.\n- v2, a change to v1: Hypothesis: a. Change: b.",
+        "# Your bot's last season\n\nOVERVIEW",
         "## Loss 1\n\nREPORT ONE",
         "## Loss 2\n\nREPORT TWO",
     ):
@@ -235,7 +239,7 @@ def test_the_model_sees_its_code_its_notes_and_its_losses():
 
 def test_only_the_latest_notes_are_remembered():
     history = [BotVersion(n, "m-1", "m", n, "", n - 1, f"idea {n}.") for n in range(1, 21)]
-    content = revision_messages(history[-1], ["r"], history, {})[1]["content"]
+    content = revision_messages(history[-1], Study("", ["r"]), history, {})[1]["content"]
     assert "idea 12." not in content
     assert "- v13, a change to v12: idea 13." in content and "idea 20." in content
 
@@ -246,7 +250,7 @@ def test_the_model_learns_what_became_of_its_ideas():
         12: Verdict(False, "won 48 and lost 52 of 100", 48, 52, 0, 0, 0),
         13: Verdict(True, "won 70 and lost 30 of 100", 70, 30, 0, 0, 0),
     }
-    content = revision_messages(v3, ["r"], [V1, V2, v3], verdicts)[1]["content"]
+    content = revision_messages(v3, Study("", ["r"]), [V1, V2, v3], verdicts)[1]["content"]
     assert "Change: b. Result: rejected. It won 48 and lost 52 of 100.\n" in content
     assert "a change to v1: Hypothesis: c. Result: kept. It won 70 and lost 30 of 100." in content
 
@@ -258,7 +262,9 @@ def revise():
         def run(*texts, reports=("REPORT",)):
             run.client = FakeClient(*texts)
             llm = MeteredLLM(run.client, store, 1.0, sleep=lambda _: None)
-            return revise_bot(llm, V2, reports, [V1, V2], {}, test=only_good_passes)
+            return revise_bot(
+                llm, V2, Study("", list(reports)), [V1, V2], {}, test=only_good_passes
+            )
 
         run.store = store
         yield run

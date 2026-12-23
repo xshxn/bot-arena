@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from arena.agents.llm import Message
+from arena.agents.study import Study
 from arena.tournament.store import BotVersion, Verdict
 
 ROOT = Path(__file__).parents[3]
@@ -57,7 +58,8 @@ REVISE_TASK = """\
 You wrote the bot above. Improve it, so that it wins more matches against many different bots, \
 not only against the ones in these reports.
 
-1. Compare your numbers with the enemy's in each report. What do the losses have in common?
+1. Compare your numbers with the enemy's, and your wins with your losses. What do the losses \
+have in common?
 2. Decide on the ONE weakness that costs you the most, and find what causes it in your code.
 3. Fix that. Keep what already works: a small change that works beats a complete rewrite.
 
@@ -97,7 +99,7 @@ def first_messages() -> list[Message]:
 
 def revision_messages(
     bot: BotVersion,
-    reports: Sequence[str],
+    study: Study,
     history: Sequence[BotVersion],
     verdicts: Mapping[int, Verdict],
 ) -> list[Message]:
@@ -124,8 +126,9 @@ def revision_messages(
             f"# Your bot (v{bot.number})\n\n```python\n{bot.code.strip()}\n```",
             "# Your notes\n\nWhat you wrote about each version when you made it, oldest first:\n\n"
             + "\n".join(notes),
-            "# Matches your bot lost\n\nEach one was against a different bot.",
-            *(f"## Loss {number}\n\n{text}" for number, text in enumerate(reports, start=1)),
+            f"# Your bot's last season\n\n{study.overview}",
+            "# Matches your bot lost\n\nSome examples, each against a different bot.",
+            *(f"## Loss {number}\n\n{text}" for number, text in enumerate(study.losses, start=1)),
             REVISE_TASK,
         ]
     )
