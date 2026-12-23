@@ -15,7 +15,7 @@ from arena.agents.writer import MAX_TRIES, revise_bot, write_bot
 from arena.engine.state import GameConfig
 from arena.match import load_bot, run_match
 from arena.runner.errors import SandboxError
-from arena.tournament.store import BotVersion, Rating, Store
+from arena.tournament.store import BotVersion, Rating, Store, Verdict
 
 BOTS_DIR = Path(__file__).parent.parent / "bots"
 SMALL = GameConfig(width=12, height=12, max_turns=60)
@@ -119,7 +119,7 @@ class FakeClient:
 
 
 def only_good_passes(code):
-    return None if code.strip() == GOOD else "It played badly."
+    return None if code.startswith(GOOD) else "It played badly."
 
 
 @pytest.fixture
@@ -218,7 +218,7 @@ IDEA = "Hypothesis: I get stuck.\nChange: I walk around."
 
 
 def test_the_model_sees_its_code_its_notes_and_its_losses():
-    system, user = revision_messages(V2, ["REPORT ONE", "REPORT TWO"], [V1, V2])
+    system, user = revision_messages(V2, ["REPORT ONE", "REPORT TWO"], [V1, V2], {})
     assert system == first_messages()[0]
     for expected in (
         "Territory — Game Rules",
@@ -235,9 +235,20 @@ def test_the_model_sees_its_code_its_notes_and_its_losses():
 
 def test_only_the_latest_notes_are_remembered():
     history = [BotVersion(n, "m-1", "m", n, "", n - 1, f"idea {n}.") for n in range(1, 21)]
-    content = revision_messages(history[-1], ["r"], history)[1]["content"]
+    content = revision_messages(history[-1], ["r"], history, {})[1]["content"]
     assert "idea 12." not in content
     assert "- v13, a change to v12: idea 13." in content and "idea 20." in content
+
+
+def test_the_model_learns_what_became_of_its_ideas():
+    v3 = BotVersion(13, "m-1", "m", 3, "x", 11, "Hypothesis: c.")
+    verdicts = {
+        12: Verdict(False, "won 48 and lost 52 of 100", 48, 52, 0, 0, 0),
+        13: Verdict(True, "won 70 and lost 30 of 100", 70, 30, 0, 0, 0),
+    }
+    content = revision_messages(v3, ["r"], [V1, V2, v3], verdicts)[1]["content"]
+    assert "Change: b. Result: rejected. It won 48 and lost 52 of 100.\n" in content
+    assert "a change to v1: Hypothesis: c. Result: kept. It won 70 and lost 30 of 100." in content
 
 
 @pytest.fixture
@@ -247,7 +258,7 @@ def revise():
         def run(*texts, reports=("REPORT",)):
             run.client = FakeClient(*texts)
             llm = MeteredLLM(run.client, store, 1.0, sleep=lambda _: None)
-            return revise_bot(llm, V2, reports, [V1, V2], test=only_good_passes)
+            return revise_bot(llm, V2, reports, [V1, V2], {}, test=only_good_passes)
 
         run.store = store
         yield run
@@ -338,38 +349,78 @@ def test_find_bot_uses_the_newest_version_or_a_file(tmp_path):
     file = tmp_path / "mine.py"
     file.write_text("code")
     with Store(":memory:") as store:
-        store.add_version("m-1", "old", author="m")
+        first = store.add_version("m-1", "old", author="m")
         newest = store.add_version("m-1", "new", author="m")
         assert cli.find_bot(store, "m-1") == newest
+        assert cli.find_bot(store, "m-1@1") == first
+        for wrong in ("m-1@3", "m-1@", "m-1@x"):
+            with pytest.raises(ValueError, match="no version"):
+                cli.find_bot(store, wrong)
         assert cli.find_bot(store, str(file)).bot == "mine"
 
 
-def test_revise_saves_a_new_version_with_its_parent_and_notes(arena):
+@pytest.fixture
+def played(arena):
+    """A finished season in which m-1 lost to "rival". Returns m-1's version."""
     with Store(arena.db) as store:
         mine = store.add_version("m-1", BAD, author="m", notes="I paint.")
         rival = store.add_version("rival", "x")
         store.record_match(1, (mine.id, rival.id), run_match((RANDOM, GREEDY), config=SMALL))
         store.save_ratings(1, {v.id: Rating(25, 8, 1) for v in (mine, rival)})
+    return mine
 
+
+def judge_with(monkeypatch, answer):
+    def fake(old, new, others, on_step):
+        assert (old.number, [o.bot for o in others]) == (1, ["rival"])
+        if isinstance(answer, BaseException):
+            raise answer
+        return Verdict(answer, "won some", 1, 2, 3, 4, 5)
+
+    monkeypatch.setattr(cli, "judge_version", fake)
+
+
+def test_revise_keeps_a_better_version(arena, played, monkeypatch):
+    judge_with(monkeypatch, True)
     code, out, _ = arena("revise", "m-1", replies=[text(GOOD, IDEA)])
-    assert code == 0 and "saved as v2" in out and IDEA in out
+    assert code == 0 and "saved as v2" in out and IDEA in out and "v2 KEPT: it won some" in out
     with Store(arena.db) as store:
-        _, new = store.versions("m-1")
-        assert (new.parent_id, new.notes, new.author) == (mine.id, IDEA, "m")
-
-    code, out, _ = arena("revise", "rival")
-    assert code == 2  # written by a human
+        new = store.current("m-1")
+        assert (new.number, new.parent_id, new.notes) == (2, played.id, IDEA)
     code, _, err = arena("revise", "m-1")
     assert code == 2 and "v2 didn't play in season 1" in err
+    assert "# kept: it won some" in arena("show", "m-1")[1]
 
 
-def test_a_failed_revision_is_not_saved(arena):
+def test_a_rejected_version_is_saved_but_not_used(arena, played, monkeypatch):
+    judge_with(monkeypatch, False)
+    code, out, _ = arena("revise", "m-1", replies=[text(GOOD, IDEA)])
+    assert code == 0 and "v2 REJECTED: it won some" in out
     with Store(arena.db) as store:
-        mine = store.add_version("m-1", BAD, author="m")
-        rival = store.add_version("rival", "x")
-        store.record_match(1, (mine.id, rival.id), run_match((RANDOM, GREEDY), config=SMALL))
-        store.save_ratings(1, {v.id: Rating(25, 8, 1) for v in (mine, rival)})
+        assert store.current("m-1") == played
+        assert len(store.versions("m-1")) == 2
+    assert GOOD in arena("show", "m-1@2")[1]
+    assert arena("judge", "m-1@2")[0] == 2  # was judged already
+
+    # The next attempt starts from v1 again, and knows what happened to v2.
+    code, out, _ = arena("revise", "m-1", replies=[text(GOOD, IDEA), text(GOOD + " + 1", IDEA)])
+    assert "exactly the same as v2" in out and "saved as v3" in out
+
+
+def test_an_interrupted_judgement_can_be_finished_later(arena, played, monkeypatch):
+    judge_with(monkeypatch, KeyboardInterrupt())
+    code, _, err = arena("revise", "m-1", replies=[text(GOOD, IDEA)])
+    assert code == 130 and "arena judge m-1@2" in err
+    with Store(arena.db) as store:
+        assert store.current("m-1") == played
+    judge_with(monkeypatch, True)
+    assert "v2 KEPT" in arena("judge", "m-1@2")[1]
+    assert arena("judge", "m-1@1")[0] == 2  # has no parent to be compared with
+
+
+def test_a_failed_revision_is_not_saved(arena, played):
     code, out, _ = arena("revise", "m-1", replies=["no"] * MAX_TRIES)
     assert code == 1 and "not saved" in out
     with Store(arena.db) as store:
         assert len(store.versions("m-1")) == 1
+    assert arena("revise", "rival")[0] == 2  # written by a human

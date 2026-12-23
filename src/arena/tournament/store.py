@@ -108,6 +108,19 @@ CREATE TABLE llm_calls (
 ) STRICT;
 CREATE INDEX llm_calls_by_time ON llm_calls (called_at);
 """,
+    """
+CREATE TABLE verdicts (                 -- was a new version good enough to replace its parent?
+    version_id INTEGER PRIMARY KEY REFERENCES bot_versions(id),
+    accepted   INTEGER NOT NULL CHECK (accepted IN (0, 1)),
+    reason     TEXT NOT NULL,           -- also shown to the model that wrote it
+    wins       INTEGER NOT NULL,        -- against the parent
+    losses     INTEGER NOT NULL,
+    draws      INTEGER NOT NULL,
+    better     INTEGER NOT NULL,        -- games against others that only the new version won
+    worse      INTEGER NOT NULL,        -- games against others that only the parent won
+    judged_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;
+""",
 ]
 
 
@@ -148,6 +161,18 @@ class Rating(NamedTuple):
         """A cautious estimate: the real skill is very likely higher than this. Ranking by
         it means a bot must prove itself over many games to reach the top."""
         return self.mu - 3 * self.sigma
+
+
+class Verdict(NamedTuple):
+    """Whether a new version replaces its parent, and the results that decided it."""
+
+    accepted: bool
+    reason: str
+    wins: int  # against the parent
+    losses: int
+    draws: int
+    better: int  # games against other bots that only the new version won
+    worse: int  # games against other bots that only the parent won
 
 
 @dataclass(frozen=True)
@@ -271,6 +296,43 @@ class Store:
     def versions(self, bot: str) -> list[BotVersion]:
         """Every version of one bot, oldest first."""
         return self._versions("WHERE b.name = ? ORDER BY v.number", bot)
+
+    def current(self, bot: str) -> BotVersion | None:
+        """The version that plays for this bot: the newest one that proved itself.
+
+        A version made from another one has to be accepted first. One without a parent, like a
+        file you edited yourself, counts straight away.
+        """
+        verdicts = self.verdicts(bot)
+        proven = [
+            version
+            for version in self.versions(bot)
+            if version.parent_id is None
+            or (version.id in verdicts and verdicts[version.id].accepted)
+        ]
+        return proven[-1] if proven else None
+
+    def save_verdict(self, version_id: int, verdict: Verdict) -> None:
+        self._db.execute(
+            """INSERT INTO verdicts
+               (version_id, accepted, reason, wins, losses, draws, better, worse)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (version_id, *verdict),
+        )
+
+    def verdicts(self, bot: str) -> dict[int, Verdict]:
+        """Version id -> verdict, for the versions of this bot that were judged."""
+        rows = self._db.execute(
+            """SELECT d.* FROM verdicts d JOIN bot_versions v ON v.id = d.version_id
+               JOIN bots b ON b.id = v.bot_id WHERE b.name = ?""",
+            (bot,),
+        )
+        return {
+            row["version_id"]: Verdict(
+                bool(row["accepted"]), *(row[name] for name in Verdict._fields[1:])
+            )
+            for row in rows
+        }
 
     def _versions(self, where: str, value: Any) -> list[BotVersion]:
         rows = self._db.execute(
