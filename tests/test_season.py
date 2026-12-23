@@ -75,6 +75,19 @@ def test_seeds_needed(bots, matches, expected):
     assert seeds_needed(bots, matches) == expected
 
 
+def test_with_a_focus_the_others_do_not_play_each_other(three):
+    best, middle, worst = three
+    jobs = round_robin(three, [1], focus=[worst])
+    assert {frozenset(j.versions) for j in jobs} == {
+        frozenset(p) for p in ((best, worst), (middle, worst))
+    }
+    assert len(jobs) == 4
+    for bots, focus in ((3, 1), (16, 4), (5, 5)):
+        assert seeds_needed(bots, 1000, focus) == round(
+            1000 / (bots * (bots - 1) - (bots - focus) * (bots - focus - 1))
+        )
+
+
 # --- running a season -----------------------------------------------------------------------
 
 

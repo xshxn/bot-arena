@@ -12,6 +12,7 @@ arena show gpt-6-luna-1
 arena study gpt-6-luna-1
 arena revise gpt-6-luna-1
 arena judge gpt-6-luna-1@2
+arena evolve gpt-6-luna-1 claude-haiku-5-5-1 --generations 10
 arena season bots/*.py gpt-6-luna-1
 
 Bots run in Docker containers. Add --no-sandbox to run them directly in this process:
@@ -255,6 +256,39 @@ def cmd_judge(args: argparse.Namespace) -> int:
         return _judge(store, store.version(new.parent_id), new, season)
 
 
+def cmd_evolve(args: argparse.Namespace) -> int:
+    from arena.agents import evolve, llm  # slow to import
+
+    with Store(args.db) as store:
+        run = store.last_evolution()
+        if run is None or evolve.is_finished(store, run):
+            if not args.bots:
+                raise ValueError("which bots should evolve? (no earlier run is waiting)")
+            run = evolve.start(store, [find_bot(store, b) for b in args.bots], args.generations)
+        elif args.bots and set(args.bots) != set(run.bots):
+            raise ValueError(
+                f"the run with {', '.join(run.bots)} isn't finished. Continue it with: arena evolve"
+            )
+        else:
+            print(f"continuing the run with {', '.join(run.bots)}")
+        ai = llm.MeteredLLM(llm.OpenCodeClient(), store)
+        try:
+            evolve.evolve(store, ai, run, _say)
+        except (KeyboardInterrupt, llm.LLMError, SandboxError) as error:
+            print(f"stopped: {_safe_to_print(str(error)) or 'by you'}", file=sys.stderr)
+            print("everything so far is saved. Continue with: arena evolve", file=sys.stderr)
+            return 130 if isinstance(error, KeyboardInterrupt) else 2
+        print("\nEach generation: the version that was kept, x = rejected, - = no new version")
+        for line in evolve.summary(store, run):
+            print(line)
+        print(f"today: ${store.spent_today():.6f} of ${ai.limit:.2f}")
+    return 0
+
+
+def _say(text: str) -> None:
+    print(f"[{time.strftime('%H:%M')}] {_safe_to_print(text)}", flush=True)
+
+
 def _judge(store: Store, old: BotVersion, new: BotVersion, season: int) -> int:
     """Find out whether `new` is better than `old`, save the verdict and print it."""
     others = other_bots(store, season, new.bot)
@@ -386,7 +420,12 @@ def main(argv: list[str] | None = None) -> int:
     j.add_argument("--season", type=int, help="take the other bots from this one")
     j.set_defaults(func=cmd_judge)
 
-    for command in (s, t, a, w, c, d, r, j):
+    e = sub.add_parser("evolve", help="improve bots over many generations (costs money)")
+    e.add_argument("bots", nargs="*", help="saved bots; leave out to continue the last run")
+    e.add_argument("--generations", type=int, default=10, help="default 10")
+    e.set_defaults(func=cmd_evolve)
+
+    for command in (s, t, a, w, c, d, r, j, e):
         command.add_argument("--db", default=DEFAULT_DB, help=f"database (default {DEFAULT_DB})")
 
     v = sub.add_parser("verify", help="re-simulate a replay and check it is genuine")

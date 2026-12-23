@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" role="img" aria-label="Rating of each bot by generation" font-family="system-ui, sans-serif" fill="#1f2933">
+<rect width="760" height="400" fill="#ffffff"/>
+<text x="48.0" y="24.0" font-size="15" >Rating of the version in use after each generation</text>
+<text x="48.0" y="43.0" font-size="12" fill="#5f6c7b">Each dot after the start is a new version that passed its test</text>
+<path d="M48 350.0H590" stroke="#e3e7eb"/>
+<text x="40.0" y="354.0" font-size="11" fill="#5f6c7b" text-anchor="end">5</text>
+<path d="M48 314.2H590" stroke="#e3e7eb"/>
+<text x="40.0" y="318.2" font-size="11" fill="#5f6c7b" text-anchor="end">10</text>
+<path d="M48 278.5H590" stroke="#e3e7eb"/>
+<text x="40.0" y="282.5" font-size="11" fill="#5f6c7b" text-anchor="end">15</text>
+<path d="M48 242.8H590" stroke="#e3e7eb"/>
+<text x="40.0" y="246.8" font-size="11" fill="#5f6c7b" text-anchor="end">20</text>
+<path d="M48 207.0H590" stroke="#e3e7eb"/>
+<text x="40.0" y="211.0" font-size="11" fill="#5f6c7b" text-anchor="end">25</text>
+<path d="M48 171.2H590" stroke="#e3e7eb"/>
+<text x="40.0" y="175.2" font-size="11" fill="#5f6c7b" text-anchor="end">30</text>
+<path d="M48 135.5H590" stroke="#e3e7eb"/>
+<text x="40.0" y="139.5" font-size="11" fill="#5f6c7b" text-anchor="end">35</text>
+<path d="M48 99.8H590" stroke="#e3e7eb"/>
+<text x="40.0" y="103.8" font-size="11" fill="#5f6c7b" text-anchor="end">40</text>
+<path d="M48 64.0H590" stroke="#e3e7eb"/>
+<text x="40.0" y="68.0" font-size="11" fill="#5f6c7b" text-anchor="end">45</text>
+<text x="48.0" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">start</text>
+<text x="102.2" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">1</text>
+<text x="156.4" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">2</text>
+<text x="210.6" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">3</text>
+<text x="264.8" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">4</text>
+<text x="319.0" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">5</text>
+<text x="373.2" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">6</text>
+<text x="427.4" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">7</text>
+<text x="481.6" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">8</text>
+<text x="535.8" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">9</text>
+<text x="590.0" y="368.0" font-size="11" fill="#5f6c7b" text-anchor="middle">10</text>
+<text x="319.0" y="388.0" font-size="12" fill="#5f6c7b" text-anchor="middle">generation</text>
+<path d="M48 78.0H590" stroke="#5f6c7b" stroke-dasharray="2 4"/>
+<path d="M48 218.0H590" stroke="#5f6c7b" stroke-dasharray="2 4"/>
+<path d="M48.0 315.1H102.2V315.1H156.4V262.3H210.6V262.3H264.8V262.3H319.0V251.2H373.2V251.2H427.4V215.2H481.6V206.4H535.8V206.4H590.0V206.4" fill="none" stroke="#c2571a" stroke-width="2"/>
+<circle cx="48.0" cy="315.1" r="4.5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="156.4" cy="262.3" r="4.5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="319.0" cy="251.2" r="4.5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="427.4" cy="215.2" r="4.5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="481.6" cy="206.4" r="4.5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<path d="M48.0 275.2H102.2V200.7H156.4V131.4H210.6V131.4H264.8V131.4H319.0V131.4H373.2V131.4H427.4V131.4H481.6V131.4H535.8V131.4H590.0V131.4" fill="none" stroke="#c2571a" stroke-width="2" stroke-dasharray="8 4"/>
+<circle cx="48.0" cy="275.2" r="4.5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="102.2" cy="200.7" r="4.5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="156.4" cy="131.4" r="4.5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<path d="M48.0 264.4H102.2V188.0H156.4V155.3H210.6V155.3H264.8V147.0H319.0V147.0H373.2V147.0H427.4V147.0H481.6V147.0H535.8V147.0H590.0V147.0" fill="none" stroke="#1d5fa8" stroke-width="2"/>
+<circle cx="48.0" cy="264.4" r="4.5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="102.2" cy="188.0" r="4.5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="156.4" cy="155.3" r="4.5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="264.8" cy="147.0" r="4.5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<path d="M48.0 220.3H102.2V222.7H156.4V222.7H210.6V222.7H264.8V222.7H319.0V222.7H373.2V199.6H427.4V199.6H481.6V199.6H535.8V199.6H590.0V199.6" fill="none" stroke="#1d5fa8" stroke-width="2" stroke-dasharray="8 4"/>
+<circle cx="48.0" cy="220.3" r="4.5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="102.2" cy="222.7" r="4.5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="373.2" cy="199.6" r="4.5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<path d="M596 78.0L606 78.0" stroke="#5f6c7b"/>
+<text x="610.0" y="82.0" font-size="12" fill="#5f6c7b">collector_bot  43.0</text>
+<path d="M596 131.4L606 131.4" stroke="#c2571a"/>
+<text x="610.0" y="135.4" font-size="12" >claude-haiku-5-5-2  35.6</text>
+<path d="M596 147.0L606 147.4" stroke="#1d5fa8"/>
+<text x="610.0" y="151.4" font-size="12" >gpt-6-luna-1  33.4</text>
+<path d="M596 199.6L606 199.6" stroke="#1d5fa8"/>
+<text x="610.0" y="203.6" font-size="12" >gpt-6-luna-2  26.0</text>
+<path d="M596 206.4L606 215.6" stroke="#c2571a"/>
+<text x="610.0" y="219.6" font-size="12" >claude-haiku-5-5-1  25.1</text>
+<path d="M596 218.0L606 231.6" stroke="#5f6c7b"/>
+<text x="610.0" y="235.6" font-size="12" fill="#5f6c7b">greedy_bot  23.5</text>
+</svg>
