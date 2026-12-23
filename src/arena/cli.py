@@ -221,13 +221,13 @@ def cmd_revise(args: argparse.Namespace) -> int:
         if version.author == "human":
             raise ValueError(f"{version.bot} was written by a human, so no model can revise it")
         season = _season_played(store, version, args.season)
-        reports = study.loss_reports(store, season, version.id)
+        studied = study.study_season(store, season, version.id)
         history = store.versions(version.bot)
         ai = llm.MeteredLLM(llm.OpenCodeClient(), store)
-        print(f"{version.bot} v{version.number}, {len(reports)} losses from season {season}")
+        print(f"{version.bot} v{version.number}, using its matches from season {season}")
         try:
             result = writer.revise_bot(
-                ai, version, reports, history, store.verdicts(version.bot), on_try=_show_try
+                ai, version, studied, history, store.verdicts(version.bot), on_try=_show_try
             )
         except llm.LLMError as error:
             print(f"error: {_safe_to_print(str(error))}", file=sys.stderr)
@@ -297,10 +297,11 @@ def cmd_study(args: argparse.Namespace) -> int:
     with Store(args.db) as store:
         version = find_bot(store, args.bot)
         season = _season_played(store, version, args.season)
-        reports = study.loss_reports(store, season, version.id)
+        overview, reports = study.study_season(store, season, version.id)
     print(
         f"{version.bot} v{version.number}, season {season}: {len(reports) or 'no'} losses to study"
     )
+    print(f"\n{_safe_to_print(overview)}")
     for number, text in enumerate(reports, start=1):
         print(f"\n--- loss {number} ---\n{_safe_to_print(text)}")
     return 0
