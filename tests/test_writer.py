@@ -1,0 +1,202 @@
+"""The model is always a fake here, so these tests cost nothing."""
+
+from pathlib import Path
+
+import pytest
+
+from arena.agents.draft import BotDraft
+from arena.agents.llm import BudgetError, LLMError, MeteredLLM, Reply
+from arena.agents.prompt import first_messages
+from arena.agents.trial import TrialMatch, judge, try_out
+from arena.agents.writer import MAX_TRIES, write_bot
+from arena.engine.state import GameConfig
+from arena.match import load_bot, run_match
+from arena.runner.errors import SandboxError
+from arena.tournament.store import Store
+
+BOTS_DIR = Path(__file__).parent.parent / "bots"
+SMALL = GameConfig(width=12, height=12, max_turns=60)
+GREEDY = load_bot(BOTS_DIR / "greedy_bot.py")
+RANDOM = load_bot(BOTS_DIR / "random_bot.py")
+
+
+def do_nothing(obs):
+    return {}
+
+
+def crashes_from_turn_50(obs):
+    if obs["turn"] >= 50:
+        raise KeyError("lost")
+    return GREEDY(obs)
+
+
+def matches(bot, opponent=RANDOM):
+    return [
+        TrialMatch(side, run_match((bot, opponent) if side == 0 else (opponent, bot), config=SMALL))
+        for side in (0, 1)
+        for _ in range(2)
+    ]
+
+
+# --- judging a bot by its matches -----------------------------------------------------------
+
+
+def test_a_good_bot_passes():
+    assert judge(matches(GREEDY)) is None
+
+
+def test_a_crash_is_reported_even_if_the_bot_was_winning():
+    problem = judge(matches(crashes_from_turn_50))
+    assert "failed on 10 turns and forfeited" in problem
+    assert "'lost'" in problem
+
+
+def test_one_failed_turn_is_enough_to_fail():
+    def fails_once(obs):
+        if obs["turn"] == 5:
+            raise ValueError("oops")
+        return GREEDY(obs)
+
+    problem = judge(matches(fails_once))
+    assert "failed on 1 turn." in problem and "oops" in problem
+
+
+def test_a_bot_that_works_but_plays_badly_fails():
+    problem = judge(matches(do_nothing))
+    assert "without errors, but won only 0 of 4" in problem
+    assert "3 painted cells" in problem and "3.0 units" in problem
+
+
+def test_draws_are_not_wins():
+    assert "won only 0 of 4" in judge(matches(do_nothing, opponent=do_nothing))
+
+
+# --- real matches in the sandbox ------------------------------------------------------------
+
+
+def test_try_out_accepts_a_good_bot():
+    assert try_out((BOTS_DIR / "greedy_bot.py").read_text(), SMALL) is None
+
+
+@pytest.mark.parametrize(
+    ("code", "problem"),
+    [
+        ("import numpy\ndef act(obs): return {}", "No module named 'numpy'"),
+        ("def act(obs):\n    return obs['nope']", r"KeyError: 'nope' \(bot.py line 2\)"),
+        ("def act(obs): return {}", "won only 0 of 4"),
+    ],
+    ids=["does not load", "crashes", "does nothing"],
+)
+def test_try_out_explains_what_is_wrong(code, problem):
+    with pytest.raises(AssertionError, match=problem):
+        raise AssertionError(try_out(code, SMALL))
+
+
+# --- the loop -------------------------------------------------------------------------------
+
+
+def text(code, strategy="I paint."):
+    return f"{strategy}\n```python\n{code}\n```"
+
+
+BAD, GOOD = "def act(obs): return 1", "def act(obs): return 2"
+
+
+class FakeClient:
+    def __init__(self, *texts):
+        self.texts = list(texts)
+        self.conversations = []
+
+    def complete(self, model, messages):
+        self.conversations.append([dict(m) for m in messages])
+        answer = self.texts.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return Reply(answer, truncated=False, input_tokens=1, output_tokens=1, cost=0.01)
+
+
+def only_good_passes(code):
+    return None if code.strip() == GOOD else "It played badly."
+
+
+@pytest.fixture
+def write():
+    """write(*replies) runs the loop with a model that gives these replies."""
+    with Store(":memory:") as store:
+
+        def run(*texts, test=only_good_passes, limit=1.0, **options):
+            client = FakeClient(*texts)
+            llm = MeteredLLM(client, store, limit, sleep=lambda _: None)
+            run.client = client
+            return write_bot(llm, "m", test=test, **options)
+
+        run.store = store
+        yield run
+
+
+def test_a_bot_that_passes_at_once_needs_one_try(write):
+    result = write(text(GOOD))
+    assert result.bot == BotDraft(strategy="I paint.", code=GOOD + "\n")
+    assert len(result.tries) == 1
+    assert write.client.conversations == [first_messages()]
+
+
+def test_the_model_is_told_what_was_wrong(write):
+    result = write(text(BAD), text(GOOD))
+    assert result.bot.code.strip() == GOOD
+    assert [t.problem for t in result.tries] == ["It played badly.", None]
+    assert result.cost == pytest.approx(0.02)
+
+    second = write.client.conversations[1]
+    assert second[:2] == first_messages()  # the beginning stays the same, which is cheaper
+    assert second[2] == {"role": "assistant", "content": text(BAD)}
+    assert second[3]["role"] == "user"
+    assert second[3]["content"].startswith("It played badly.")
+
+
+def test_an_unusable_reply_is_explained_without_playing(write):
+    played = []
+
+    def test(code):
+        played.append(code)
+
+    result = write("Sorry!", "", text("def act(obs) return"), text(GOOD), test=test)
+    assert [bool(t.draft) for t in result.tries] == [False, False, False, True]
+    assert "no complete ```python code block" in result.tries[0].problem
+    assert "syntax error on line 1" in result.tries[2].problem
+    assert played == [GOOD + "\n"]
+    assert write.client.conversations[2][4]["content"] == "(no answer)"
+
+
+def test_it_gives_up_after_the_last_try(write):
+    result = write(*[text(BAD)] * 10)
+    assert result.bot is None
+    assert len(result.tries) == MAX_TRIES == 4
+    with pytest.raises(ValueError):
+        write(max_tries=0)
+
+
+def test_every_try_is_logged_and_reported(write):
+    seen = []
+    write(text(BAD), text(GOOD), on_try=lambda n, attempt: seen.append((n, attempt.problem)))
+    assert seen == [(1, "It played badly."), (2, None)]
+    assert [c.task for c in write.store.calls()] == ["write a bot, try 1", "write a bot, try 2"]
+
+
+def test_the_budget_can_stop_the_loop(write):
+    with pytest.raises(BudgetError):
+        write(text(BAD), text(BAD), text(GOOD), limit=0.015)
+    assert len(write.client.conversations) == 2
+
+
+@pytest.mark.parametrize("error", [LLMError("bad key"), SandboxError("Docker is down")])
+def test_trouble_that_is_not_the_bots_fault_is_not_a_try(write, error):
+    def test(code):
+        raise error
+
+    with pytest.raises(type(error)):
+        if isinstance(error, LLMError):
+            write(error)
+        else:
+            write(text(GOOD), text(GOOD), test=test)
+    assert len(write.client.conversations) == 1
