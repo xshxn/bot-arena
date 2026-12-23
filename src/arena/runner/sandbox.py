@@ -53,6 +53,8 @@ def docker_command(name: str, limits: Limits) -> list[str]:
         *("--read-only", "--ipc", "none"),  # nowhere to write, not even /dev/shm
         *("--user", "65534:65534"),  # "nobody", not root
         *("--cap-drop", "ALL", "--security-opt", "no-new-privileges"),  # and no way to become root
+        # Block risky kernel requests. It's Docker's default, but some machines have it off.
+        *("--security-opt", "seccomp=builtin"),
         *("--memory", limits.memory, "--memory-swap", limits.memory),  # equal values = no swap
         *("--cpus", str(limits.cpus)),
         *("--pids-limit", str(limits.processes)),  # stops fork bombs

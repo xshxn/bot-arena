@@ -113,7 +113,7 @@ def test_bot_that_never_reads_cannot_block_the_arena():
 # --- evil bots --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["fork_bomb", "disk_writer", "network", "snooper"])
+@pytest.mark.parametrize("name", ["fork_bomb", "disk_writer", "network", "snooper", "syscalls"])
 def test_escape_attempt_fails_and_bot_plays_on(name, monkeypatch):
     monkeypatch.setenv("OPENCODE_API_KEY", "fake")  # something for snooper to look for
     out = fight(f"evil/{name}.py", Limits(turn_seconds=5, load_seconds=10))

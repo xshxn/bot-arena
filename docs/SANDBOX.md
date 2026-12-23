@@ -24,6 +24,7 @@ The bot's code is sent over stdin as well, so no folder of the host is shared wi
 | Use the network | `--network none` | `network` |
 | Steal API keys or read files | no environment variables or folders are passed in | `snooper` |
 | Become root | `--user nobody`, `--cap-drop ALL`, `no-new-privileges` | `snooper` |
+| Attack the Linux kernel | `seccomp=builtin` blocks risky system calls | `syscalls` |
 | Send junk or fake replies | anything that isn't the expected JSON is skipped | `garbage_output` |
 | Send an endless reply | cut off at 64 KB | `output_flood` |
 | Never read its input, so the pipe fills up | writes have a deadline too | (in `test_sandbox.py`) |
