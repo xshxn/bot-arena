@@ -41,7 +41,10 @@ class Side:
     collected: int = 0
     built: int = 0
     unspent: int = 0  # energy left at the end
-    home_blocked: int = 0  # turns with energy for a unit, but something stood on home
+    # Turns with energy for a unit, but one stood on home. Whose it was matters: your own can
+    # simply step aside.
+    blocked_by_own: int = 0
+    blocked_by_enemy: int = 0
     not_built: int = 0  # turns with energy and a free home, but no build
     own_half: float = 0.0  # share of the cells nearer to its own home that it held at the end
 
@@ -56,7 +59,7 @@ def measure(replay: dict[str, Any]) -> tuple[Side, Side]:
 
     for turn in replay["turns"]:
         old_cells = {unit: (x, y) for unit, _, x, y in before["units"]}
-        occupied = {(x, y) for _, _, x, y in turn["units"]}
+        owner_at = {(x, y): owner for _, owner, x, y in turn["units"]}
         built = [0, 0]
         for unit, owner, x, y in turn["units"]:
             if unit not in old_cells:
@@ -76,10 +79,13 @@ def measure(replay: dict[str, Any]) -> tuple[Side, Side]:
             # the turn can't be planned for, so not using it at once isn't a mistake.
             had_energy = before["energy"][p] >= config.build_cost
             if had_energy and not built[p] and side.units[-1] < config.max_units:
-                if home(config, p) in occupied:
-                    side.home_blocked += 1
-                else:
+                on_home = owner_at.get(home(config, p))
+                if on_home is None:
                     side.not_built += 1
+                elif on_home == p:
+                    side.blocked_by_own += 1
+                else:
+                    side.blocked_by_enemy += 1
         _apply(turn, paint, sides)
         before = turn
 
@@ -138,8 +144,10 @@ def report(replay: dict[str, Any], me: int, last_error: str | None = None) -> st
         f"- energy collected: {you.collected}, {enemy.collected}",
         f"- units built: {you.built}, {enemy.built}",
         f"- energy never spent: {you.unspent}, {enemy.unspent}",
-        "- turns with enough energy to build, but a unit stood on home: "
-        f"{you.home_blocked}, {enemy.home_blocked}",
+        "- turns with enough energy to build, but one of their own units stood on home: "
+        f"{you.blocked_by_own}, {enemy.blocked_by_own}",
+        "- turns with enough energy to build, but an opposing unit stood on home: "
+        f"{you.blocked_by_enemy}, {enemy.blocked_by_enemy}",
         f"- turns when a build was possible but not made: {you.not_built}, {enemy.not_built}",
         "",
         f"At the end you held {you.own_half:.0%} of the half of the board nearer to your home. "

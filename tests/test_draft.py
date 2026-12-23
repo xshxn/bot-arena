@@ -12,6 +12,7 @@ from arena.agents.draft import (
     BotDraft,
     DraftError,
     read_draft,
+    read_revision,
 )
 from arena.agents.llm import Reply
 from arena.agents.prompt import first_messages
@@ -131,3 +132,39 @@ def test_no_reply_can_break_it(text):
     for candidate in (text, block(text), block(text + "\n")):
         with contextlib.suppress(DraftError):
             read_draft(reply(candidate))
+
+
+# --- new versions of a bot ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hypothesis: I get stuck.\n\nChange: I walk around.\n",
+        "**Hypothesis:** I get stuck.\n**Change:** I walk around.\n",
+        "**Hypothesis**: I get stuck.\n- **Change**: I walk around.\n",
+        "## Hypothesis\n\nI get stuck.\n\n## Change\n\nI walk around.\n",
+        "Here you go!\nHYPOTHESIS: I get stuck.\nchange: I walk around.\n",
+    ],
+)
+def test_hypothesis_and_change_are_found(text):
+    draft = read_revision(reply(text + block()))
+    assert (draft.hypothesis, draft.change, draft.code) == ("I get stuck.", "I walk around.", CODE)
+    assert draft.notes == "Hypothesis: I get stuck.\nChange: I walk around."
+
+
+def test_a_sentence_that_mentions_a_change_is_not_a_heading():
+    draft = read_revision(reply("Hypothesis: I lose.\nChange is needed.\n" + block()))
+    assert draft.hypothesis == "I lose.\nChange is needed."
+    assert draft.notes == "Hypothesis: I lose.\nChange is needed."
+
+
+@pytest.mark.parametrize("text", ["", "I fixed it.\n", "Hypothesis:\nChange: I walk around.\n"])
+def test_a_new_version_needs_a_hypothesis(text):
+    with pytest.raises(DraftError, match="must start with 'Hypothesis:'"):
+        read_revision(reply(text + block()))
+
+
+def test_a_new_version_gets_the_same_code_check():
+    with pytest.raises(DraftError, match="syntax error"):
+        read_revision(reply("Hypothesis: x\n" + block("def act(obs)\n")))

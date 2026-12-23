@@ -10,6 +10,7 @@ arena ask gpt-6-luna "Say hi"
 arena write gpt-6-luna --count 3
 arena show gpt-6-luna-1
 arena study gpt-6-luna-1
+arena revise gpt-6-luna-1
 arena season bots/*.py gpt-6-luna-1
 
 Bots run in Docker containers. Add --no-sandbox to run them directly in this process:
@@ -23,6 +24,7 @@ import dataclasses
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from arena import replay
 from arena.engine.state import GameConfig
@@ -31,6 +33,9 @@ from arena.runner.errors import SandboxError
 from arena.runner.sandbox import SandboxedBot
 from arena.tournament.season import run_season, standings
 from arena.tournament.store import BotVersion, Store
+
+if TYPE_CHECKING:
+    from arena.agents import writer
 
 DEFAULT_DB = "data/arena.db"
 
@@ -153,9 +158,8 @@ def cmd_ask(args: argparse.Namespace) -> int:
             print(f"error: {_safe_to_print(str(error))}", file=sys.stderr)
             return 2
         print(_safe_to_print(reply.text))
-        cost = "unknown cost" if reply.cost is None else f"${reply.cost:.6f}"
         print(
-            f"\n{reply.input_tokens} tokens in, {reply.output_tokens} out, {cost}"
+            f"\n{reply.input_tokens} tokens in, {reply.output_tokens} out, {_cost(reply.cost)}"
             f"  (today: ${store.spent_today():.6f} of ${ai.limit:.2f})"
         )
     return 0
@@ -164,9 +168,6 @@ def cmd_ask(args: argparse.Namespace) -> int:
 def cmd_write(args: argparse.Namespace) -> int:
     from arena.agents import llm, writer  # slow to import
 
-    def show_try(number: int, attempt: writer.Try) -> None:
-        print(f"  try {number}: {_safe_to_print(attempt.problem or 'passed')}", flush=True)
-
     failures = 0
     with Store(args.db) as store:
         ai = llm.MeteredLLM(llm.OpenCodeClient(), store)
@@ -174,17 +175,17 @@ def cmd_write(args: argparse.Namespace) -> int:
             name = store.unused_name(args.model)
             print(name, flush=True)
             try:
-                result = writer.write_bot(ai, args.model, name, on_try=show_try)
+                result = writer.write_bot(ai, args.model, name, on_try=_show_try)
             except llm.LLMError as error:
                 print(f"error: {_safe_to_print(str(error))}", file=sys.stderr)
                 return 2
-            cost = "unknown cost" if result.cost is None else f"${result.cost:.6f}"
+            cost = _cost(result.cost)
             if result.bot is None:
                 failures += 1
                 print(f"  not saved: no try passed ({cost})")
                 continue
-            store.add_version(name, result.bot.code, author=args.model, notes=result.bot.strategy)
-            print(f"  saved ({cost}). {_safe_to_print(result.bot.strategy)}")
+            store.add_version(name, result.bot.code, author=args.model, notes=result.bot.notes)
+            print(f"  saved ({cost}). {_safe_to_print(result.bot.notes)}")
         print(f"today: ${store.spent_today():.6f} of ${ai.limit:.2f}")
     return 1 if failures else 0
 
@@ -199,15 +200,57 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_revise(args: argparse.Namespace) -> int:
+    from arena.agents import llm, study, writer  # slow to import
+
+    with Store(args.db) as store:
+        version = find_bot(store, args.bot)
+        if version.author == "human":
+            raise ValueError(f"{version.bot} was written by a human, so no model can revise it")
+        season = _season_played(store, version, args.season)
+        reports = study.loss_reports(store, season, version.id)
+        history = store.versions(version.bot)
+        ai = llm.MeteredLLM(llm.OpenCodeClient(), store)
+        print(f"{version.bot} v{version.number}, {len(reports)} losses from season {season}")
+        try:
+            result = writer.revise_bot(ai, version, reports, history, on_try=_show_try)
+        except llm.LLMError as error:
+            print(f"error: {_safe_to_print(str(error))}", file=sys.stderr)
+            return 2
+        if result.bot is None:
+            print(f"  not saved: no try passed ({_cost(result.cost)})")
+            return 1
+        new = store.add_version(
+            version.bot, result.bot.code, version.author, version.id, result.bot.notes
+        )
+        print(f"  saved as v{new.number} ({_cost(result.cost)}), not yet compared with the old one")
+        print(_safe_to_print(new.notes))
+    return 0
+
+
+def _show_try(number: int, attempt: writer.Try) -> None:
+    print(f"  try {number}: {_safe_to_print(attempt.problem or 'passed')}", flush=True)
+
+
+def _cost(dollars: float | None) -> str:
+    return "unknown cost" if dollars is None else f"${dollars:.6f}"
+
+
+def _season_played(store: Store, version: BotVersion, season: int | None) -> int:
+    """The season asked for, or else the latest one, if this version played in it."""
+    season = season or store.last_rated_season()
+    if season is None or version.id not in store.ratings(season):
+        where = f"season {season}" if season else "any finished season"
+        raise ValueError(f"{version.bot} v{version.number} didn't play in {where}")
+    return season
+
+
 def cmd_study(args: argparse.Namespace) -> int:
     from arena.agents import study
 
     with Store(args.db) as store:
         version = find_bot(store, args.bot)
-        season = args.season or store.last_rated_season()
-        if season is None or version.id not in store.ratings(season):
-            where = f"season {season}" if season else "any finished season"
-            raise ValueError(f"{version.bot} v{version.number} didn't play in {where}")
+        season = _season_played(store, version, args.season)
         reports = study.loss_reports(store, season, version.id)
     print(
         f"{version.bot} v{version.number}, season {season}: {len(reports) or 'no'} losses to study"
@@ -284,7 +327,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--season", type=int, help="default: the latest finished season")
     d.set_defaults(func=cmd_study)
 
-    for command in (s, t, a, w, c, d):
+    r = sub.add_parser("revise", help="have a bot's model improve it (costs money)")
+    r.add_argument("bot", help="its name, for example gpt-6-luna-1")
+    r.add_argument("--season", type=int, help="learn from this one (default: the latest)")
+    r.set_defaults(func=cmd_revise)
+
+    for command in (s, t, a, w, c, d, r):
         command.add_argument("--db", default=DEFAULT_DB, help=f"database (default {DEFAULT_DB})")
 
     v = sub.add_parser("verify", help="re-simulate a replay and check it is genuine")
