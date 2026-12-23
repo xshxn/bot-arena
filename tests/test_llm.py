@@ -151,21 +151,30 @@ def client(handler):
     return OpenCodeClient("test-key", httpx.Client(transport=httpx.MockTransport(handler)))
 
 
-def answer(content="hi", finish="stop", **usage):
-    return {
-        "id": "1",
-        "object": "chat.completion",
-        "created": 0,
-        "model": "m",
-        "choices": [
-            {
-                "index": 0,
-                "finish_reason": finish,
-                "message": {"role": "assistant", "content": content},
-            }
-        ],
-        "usage": {"prompt_tokens": 1200, "completion_tokens": 300, "total_tokens": 1500, **usage},
-    }
+def chunk(content=None, finish=None, usage=None):
+    delta = {"role": "assistant", "content": content}
+    choices = [] if usage else [{"index": 0, "delta": delta, "finish_reason": finish}]
+    body = {"id": "1", "object": "chat.completion.chunk", "created": 0, "model": "m"}
+    return f"data: {json.dumps(body | {'choices': choices, 'usage': usage})}\n\n".encode()
+
+
+def usage(**extra):
+    return {"prompt_tokens": 1200, "completion_tokens": 300, "total_tokens": 1500, **extra}
+
+
+def answer(*chunks):
+    """A streamed reply. A chunk that is an exception breaks the connection at that point."""
+
+    def stream():
+        for c in chunks:
+            if isinstance(c, Exception):
+                raise c
+            yield c
+
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=stream())
+
+
+END = b"data: [DONE]\n\n"
 
 
 def test_the_request_and_reply_format():
@@ -173,7 +182,7 @@ def test_the_request_and_reply_format():
 
     def server(request):
         seen.append(request)
-        return httpx.Response(200, json=answer(cost=0.00412))
+        return answer(chunk("h"), chunk("i", "stop"), chunk(usage=usage(cost=0.00412)), END)
 
     assert client(server).complete("model-x", HELLO) == Reply("hi", False, 1200, 300, 0.00412)
     (request,) = seen
@@ -182,10 +191,12 @@ def test_the_request_and_reply_format():
     body = json.loads(request.content)
     assert (body["model"], body["messages"]) == ("model-x", HELLO)
     assert body["max_tokens"] == llm.MAX_OUTPUT_TOKENS
+    assert body["reasoning_effort"] == "low"
+    assert body["stream"] is True  # long replies stall without it
 
 
 def test_missing_cost_empty_text_and_cut_off_replies():
-    r = client(lambda _: httpx.Response(200, json=answer(content=None, finish="length")))
+    r = client(lambda _: answer(chunk(None, "length"), chunk(usage=usage()), END))
     assert r.complete("m", HELLO) == Reply("", True, 1200, 300, None)
 
 
@@ -223,6 +234,28 @@ def test_a_lost_connection_may_have_cost_something(failure, retry):
     with pytest.raises(LLMError) as caught:
         client(server).complete("m", HELLO)
     assert (caught.value.retry, caught.value.charged) == (retry, True)
+
+
+@pytest.mark.parametrize(
+    ("ending", "retry"),
+    [
+        ([httpx.ReadTimeout("slow")], False),
+        ([httpx.ReadError("lost")], True),
+        ([END], True),  # it ended politely, but without saying it was finished
+        ([], True),
+    ],
+)
+def test_a_reply_that_breaks_off_is_not_used(ending, retry):
+    with pytest.raises(LLMError) as caught:
+        client(lambda _: answer(chunk("half a b"), *ending)).complete("m", HELLO)
+    assert (caught.value.retry, caught.value.charged) == (retry, True)
+
+
+def test_a_reply_that_never_ends_is_stopped(monkeypatch):
+    monkeypatch.setattr(llm, "TOTAL_SECONDS", -1)
+    with pytest.raises(LLMError, match="still writing") as caught:
+        client(lambda _: answer(chunk("a"), chunk("b"))).complete("m", HELLO)
+    assert (caught.value.retry, caught.value.charged) == (False, True)
 
 
 def test_a_key_is_required(monkeypatch):
