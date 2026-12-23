@@ -4,9 +4,11 @@ arena match bots/random_bot.py bots/random_bot.py --seed 42
 arena match bots/a.py bots/b.py --out data/replays/a_vs_b.json
 arena verify data/replays/a_vs_b.json
 arena bench bots/greedy_bot.py bots/random_bot.py --seeds 50
+arena season bots/*.py --matches 500
+arena leaderboard
 
 Bots run in Docker containers. Add --no-sandbox to run them directly in this process:
-faster, but only for code you trust.
+faster, but only for code you trust. A season always uses the sandbox.
 """
 
 from __future__ import annotations
@@ -22,6 +24,10 @@ from arena.engine.state import GameConfig
 from arena.match import Bot, benchmark, load_bot, run_match
 from arena.runner.errors import SandboxError
 from arena.runner.sandbox import SandboxedBot
+from arena.tournament.season import run_season, standings
+from arena.tournament.store import Store
+
+DEFAULT_DB = "data/arena.db"
 
 
 def open_bots(args: argparse.Namespace) -> tuple[Bot, Bot]:
@@ -70,6 +76,58 @@ def cmd_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_season(args: argparse.Namespace) -> int:
+    sources = [(Path(file).stem, Path(file).read_text()) for file in args.bots]
+    started = time.perf_counter()
+
+    def show_progress(done: int, total: int) -> None:
+        if done * 10 // total > (done - 1) * 10 // total:  # every 10%
+            print(f"  {done}/{total} matches, {time.perf_counter() - started:.0f}s", flush=True)
+
+    with Store(args.db) as store:
+        versions = [store.add_version(name, code) for name, code in sources]
+        try:
+            season = run_season(
+                store, versions, args.matches, args.workers, on_progress=show_progress
+            )
+        except KeyboardInterrupt:
+            print("stopped: finished matches are saved, but there are no ratings", file=sys.stderr)
+            return 130
+        print_leaderboard(store, season)
+    return 0
+
+
+def cmd_leaderboard(args: argparse.Namespace) -> int:
+    if not Path(args.db).exists():
+        raise ValueError(f"no finished season{_number(args.season)}: {args.db} doesn't exist yet")
+    with Store(args.db) as store:
+        season = args.season or store.last_rated_season()
+        if season is None or not store.ratings(season):
+            raise ValueError(f"no finished season{_number(args.season)} in {args.db}")
+        print_leaderboard(store, season)
+    return 0
+
+
+def _number(season: int | None) -> str:
+    return f" {season}" if season else ""
+
+
+def print_leaderboard(store: Store, season: int) -> None:
+    table = standings(store, season)
+    names = [f"{s.version.bot} v{s.version.number}" for s in table]
+    width = max(map(len, names))
+    print(f"\nseason {season}: {sum(s.rating.games for s in table) // 2} matches")
+    print(f"  #  {'bot':{width}}  score  skill  +/-   win-draw-loss  failed turns")
+    for rank, (name, s) in enumerate(zip(names, table, strict=True), start=1):
+        record = f"{s.wins}-{s.draws}-{s.losses}"
+        failed = f"{s.errors}" + (f" ({s.forfeits} forfeits)" if s.forfeits else "")
+        print(
+            f"{rank:3}  {name:{width}}  {s.rating.score:5.1f}  {s.rating.mu:5.1f}"
+            f"  {s.rating.sigma:3.1f}  {record:>13}  {failed}"
+        )
+    print("score = skill - 3 x uncertainty (+/-)")
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     ok = replay.verify_replay(replay.load(Path(args.replay)))
     print("replay OK" if ok else "replay does NOT match the engine")
@@ -103,6 +161,19 @@ def main(argv: list[str] | None = None) -> int:
             help="run the bots in this process (faster; TRUSTED bots only)",
         )
 
+    s = sub.add_parser("season", help="every bot plays every other bot; then rate them all")
+    s.add_argument("bots", nargs="+", help="bot files")
+    s.add_argument("--matches", type=int, default=500, help="roughly how many (default 500)")
+    s.add_argument("--workers", type=int, help="matches at once (default: depends on the machine)")
+    s.set_defaults(func=cmd_season)
+
+    t = sub.add_parser("leaderboard", help="show a season's rankings")
+    t.add_argument("--season", type=int, help="which one (default: the latest finished)")
+    t.set_defaults(func=cmd_leaderboard)
+
+    for command in (s, t):
+        command.add_argument("--db", default=DEFAULT_DB, help=f"database (default {DEFAULT_DB})")
+
     v = sub.add_parser("verify", help="re-simulate a replay and check it is genuine")
     v.add_argument("replay")
     v.set_defaults(func=cmd_verify)
@@ -112,6 +183,9 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except SandboxError as error:
         print(f"sandbox error: {error}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as error:  # a missing file, or input that makes no sense
+        print(f"error: {error}", file=sys.stderr)
         return 2
 
 

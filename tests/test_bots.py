@@ -1,9 +1,11 @@
 from pathlib import Path
 
+import pytest
+
 from arena.engine.protocol import observation, parse_action
 from arena.engine.rules import is_over, step
 from arena.engine.state import GameConfig, initial_state
-from arena.match import benchmark, load_bot
+from arena.match import benchmark, load_bot, run_match
 
 BOTS_DIR = Path(__file__).parent.parent / "bots"
 GREEDY = load_bot(BOTS_DIR / "greedy_bot.py")
@@ -38,6 +40,14 @@ def test_greedy_beats_random_at_least_90_percent():
     r = benchmark(GREEDY, RANDOM, seeds=range(5))
     assert r.errors == 0
     assert r.win_rate >= 0.9, f"greedy only won {r.win_rate:.0%}"
+
+
+@pytest.mark.parametrize("path", sorted(BOTS_DIR.glob("*.py")), ids=lambda p: p.stem)
+def test_every_bot_plays_cleanly_and_repeatably(path):
+    games = [run_match((load_bot(path), GREEDY), seed=4) for _ in range(2)]
+    assert games[0].errors == (0, 0), games[0].last_error
+    assert games[0].replay == games[1].replay
+    assert games[0].result.scores[0] > 3  # it did something
 
 
 def test_greedy_only_moves_its_own_units_and_never_self_bounces():

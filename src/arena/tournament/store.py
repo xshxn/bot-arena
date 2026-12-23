@@ -322,6 +322,10 @@ class Store:
                 [(season, version_id, *rating) for version_id, rating in ratings.items()],
             )
 
+    def last_rated_season(self) -> int | None:
+        """The newest season that was finished, or None. Only finished seasons have ratings."""
+        return self._db.execute("SELECT MAX(season) FROM ratings").fetchone()[0]
+
     def ratings(self, season: int) -> dict[int, Rating]:
         rows = self._db.execute(
             "SELECT version_id, mu, sigma, games FROM ratings WHERE season = ? ORDER BY version_id",
