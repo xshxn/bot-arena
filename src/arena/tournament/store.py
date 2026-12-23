@@ -1,10 +1,12 @@
-"""The arena's database: every bot, every version of its code, every match and every rating.
+"""The arena's database: bots, every version of their code, matches, ratings and AI requests.
 
-It's one SQLite file, so there is no server to run. Four tables:
+It's one SQLite file, so there is no server to run. The main tables:
 
     bots 1──* bot_versions 1──* matches   (each match has two versions)
                    │       1──* ratings   (one per season)
                    └─ parent_id: the version this one was improved from
+
+A fifth table, llm_calls, logs every request to a language model and what it cost.
 
 Matches point at a version, not a bot: a bot's code changes over time, and a result only says
 something about the exact code that played. A version's code is therefore never edited.
@@ -29,11 +31,15 @@ from typing import Any, NamedTuple
 from arena.engine.state import GameConfig
 from arena.match import MatchOutcome
 
-SCHEMA_VERSION = 1
 MAX_ERROR_CHARS = 500
+UNKNOWN_COST = 0.05  # dollars to assume for a request whose cost we never learned
 
 # STRICT makes SQLite enforce the column types, which it otherwise doesn't.
-SCHEMA = """
+#
+# Each entry upgrades a database by one version. To change the tables, add an entry; never edit
+# an old one, because existing databases have already run it.
+MIGRATIONS = [
+    """
 CREATE TABLE bots (
     id         INTEGER PRIMARY KEY,
     name       TEXT NOT NULL UNIQUE,
@@ -85,7 +91,23 @@ CREATE TABLE ratings (
     games      INTEGER NOT NULL,
     PRIMARY KEY (season, version_id)
 ) STRICT;
-"""
+""",
+    """
+CREATE TABLE llm_calls (
+    id            INTEGER PRIMARY KEY,
+    model         TEXT NOT NULL,
+    task          TEXT NOT NULL,        -- what the request was for
+    status        TEXT NOT NULL CHECK (status IN ('started', 'ok', 'failed')),
+    error         TEXT,
+    input_tokens  INTEGER,
+    output_tokens INTEGER,
+    cost          REAL,                 -- US dollars, or NULL if we never found out
+    seconds       REAL,
+    called_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP     -- UTC
+) STRICT;
+CREATE INDEX llm_calls_by_time ON llm_calls (called_at);
+""",
+]
 
 
 @dataclass(frozen=True)
@@ -125,6 +147,21 @@ class Rating(NamedTuple):
         """A cautious estimate: the real skill is very likely higher than this. Ranking by
         it means a bot must prove itself over many games to reach the top."""
         return self.mu - 3 * self.sigma
+
+
+@dataclass(frozen=True)
+class CallRecord:
+    """One request to a language model."""
+
+    id: int
+    model: str
+    task: str
+    status: str  # "ok", "failed", or "started" if the program stopped before the reply came
+    error: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost: float | None
+    seconds: float | None
 
 
 class Store:
@@ -170,13 +207,14 @@ class Store:
     def _create_tables(self) -> None:
         with self._transaction():
             found = self._db.execute("PRAGMA user_version").fetchone()[0]
-            if found == SCHEMA_VERSION:
-                return
-            if found != 0:
-                raise ValueError(f"database has schema {found}, this code needs {SCHEMA_VERSION}")
-            for statement in SCHEMA.split(";\n"):
-                self._db.execute(statement)
-            self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            if found > len(MIGRATIONS):
+                raise ValueError(
+                    f"database has schema {found}, but this code only knows {len(MIGRATIONS)}"
+                )
+            for migration in MIGRATIONS[found:]:
+                for statement in migration.split(";\n"):
+                    self._db.execute(statement)
+            self._db.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
 
     # --- bots and versions ------------------------------------------------------------------
 
@@ -333,9 +371,58 @@ class Store:
         )
         return {r["version_id"]: Rating(r["mu"], r["sigma"], r["games"]) for r in rows}
 
+    # --- requests to language models --------------------------------------------------------
+
+    def start_call(self, model: str, task: str) -> int:
+        """Log a request that is about to be sent, and return its id for finish_call()."""
+        call_id = self._db.execute(
+            "INSERT INTO llm_calls (model, task, status) VALUES (?, ?, 'started')", (model, task)
+        ).lastrowid
+        assert call_id is not None
+        return call_id
+
+    def finish_call(
+        self,
+        call_id: int,
+        seconds: float,
+        cost: float | None,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        error: str | None = None,
+    ) -> None:
+        """Fill in how a request went. Giving an error marks it as failed."""
+        self._db.execute(
+            """UPDATE llm_calls SET status = ?, error = ?, input_tokens = ?, output_tokens = ?,
+                                    cost = ?, seconds = ? WHERE id = ?""",
+            (
+                "failed" if error is not None else "ok",
+                _clean(error),
+                input_tokens,
+                output_tokens,
+                cost,
+                seconds,
+                call_id,
+            ),
+        )
+
+    def spent_today(self) -> float:
+        """US dollars since midnight UTC. A request with an unknown cost counts as UNKNOWN_COST."""
+        return self._db.execute(
+            "SELECT TOTAL(COALESCE(cost, ?)) FROM llm_calls WHERE called_at >= date('now')",
+            (UNKNOWN_COST,),
+        ).fetchone()[0]
+
+    def calls(self) -> list[CallRecord]:
+        """Every request, oldest first."""
+        rows = self._db.execute(
+            """SELECT id, model, task, status, error, input_tokens, output_tokens, cost, seconds
+               FROM llm_calls ORDER BY id"""
+        )
+        return [CallRecord(**row) for row in rows]
+
 
 def _clean(error: str | None) -> str | None:
-    """Error text comes from the bot, so it can be huge or contain characters that SQLite
+    """Error text can come from a bot, so it can be huge or contain characters that SQLite
     refuses to store. A hostile bot must not be able to stop its own loss being saved."""
     if error is None:
         return None

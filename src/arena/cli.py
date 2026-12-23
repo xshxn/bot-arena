@@ -6,6 +6,7 @@ arena verify data/replays/a_vs_b.json
 arena bench bots/greedy_bot.py bots/random_bot.py --seeds 50
 arena season bots/*.py --matches 500
 arena leaderboard
+arena ask gpt-6-luna "Say hi"
 
 Bots run in Docker containers. Add --no-sandbox to run them directly in this process:
 faster, but only for code you trust. A season always uses the sandbox.
@@ -128,6 +129,30 @@ def print_leaderboard(store: Store, season: int) -> None:
     print("score = skill - 3 x uncertainty (+/-)")
 
 
+def cmd_ask(args: argparse.Namespace) -> int:
+    from arena.agents import llm  # slow to import, and no other command needs it
+
+    with Store(args.db) as store:
+        ai = llm.MeteredLLM(llm.OpenCodeClient(), store)
+        try:
+            reply = ai.ask(args.model, [{"role": "user", "content": args.prompt}], task="ask")
+        except llm.LLMError as error:
+            print(f"error: {_safe_to_print(str(error))}", file=sys.stderr)
+            return 2
+        print(_safe_to_print(reply.text))
+        cost = "unknown cost" if reply.cost is None else f"${reply.cost:.6f}"
+        print(
+            f"\n{reply.input_tokens} tokens in, {reply.output_tokens} out, {cost}"
+            f"  (today: ${store.spent_today():.6f} of ${ai.limit:.2f})"
+        )
+    return 0
+
+
+def _safe_to_print(text: str) -> str:
+    """Remove control characters. A terminal obeys some of them: they can hide or fake output."""
+    return "".join(c for c in text if c.isprintable() or c in "\n\t")
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     ok = replay.verify_replay(replay.load(Path(args.replay)))
     print("replay OK" if ok else "replay does NOT match the engine")
@@ -171,7 +196,12 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--season", type=int, help="which one (default: the latest finished)")
     t.set_defaults(func=cmd_leaderboard)
 
-    for command in (s, t):
+    a = sub.add_parser("ask", help="send one message to a language model (costs money)")
+    a.add_argument("model", help="for example gpt-6-luna")
+    a.add_argument("prompt")
+    a.set_defaults(func=cmd_ask)
+
+    for command in (s, t, a):
         command.add_argument("--db", default=DEFAULT_DB, help=f"database (default {DEFAULT_DB})")
 
     v = sub.add_parser("verify", help="re-simulate a replay and check it is genuine")
