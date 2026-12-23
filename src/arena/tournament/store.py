@@ -25,6 +25,7 @@ import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import count
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -261,6 +262,11 @@ class Store:
         if not found:
             raise KeyError(f"no bot version with id {version_id}")
         return found[0]
+
+    def unused_name(self, prefix: str) -> str:
+        """A name for a new bot: the prefix and the first number that is still free."""
+        taken = {row["name"] for row in self._db.execute("SELECT name FROM bots")}
+        return next(name for n in count(1) if (name := f"{prefix}-{n}") not in taken)
 
     def versions(self, bot: str) -> list[BotVersion]:
         """Every version of one bot, oldest first."""

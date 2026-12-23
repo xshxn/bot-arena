@@ -44,11 +44,13 @@ class WriteResult:
 def write_bot(
     llm: MeteredLLM,
     model: str,
+    name: str = "a bot",
     max_tries: int = MAX_TRIES,
     test: Callable[[str], str | None] = try_out,
     on_try: Callable[[int, Try], None] = lambda number, attempt: None,
 ) -> WriteResult:
-    """Have a model write a bot, with up to max_tries attempts.
+    """Have a model write a bot, with up to max_tries attempts. `name` only labels the requests
+    in the log.
 
     Raises LLMError if the model can't be reached or the budget is used up, and SandboxError if
     Docker fails: neither is the bot's fault, so neither should use up a try.
@@ -58,7 +60,7 @@ def write_bot(
     messages = first_messages()
     tries: list[Try] = []
     for number in range(1, max_tries + 1):
-        reply = llm.ask(model, messages, task=f"write a bot, try {number}")
+        reply = llm.ask(model, messages, task=f"write {name}, try {number}")
         attempt = _check(reply, test)
         tries.append(attempt)
         on_try(number, attempt)

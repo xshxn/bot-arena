@@ -7,6 +7,9 @@ arena bench bots/greedy_bot.py bots/random_bot.py --seeds 50
 arena season bots/*.py --matches 500
 arena leaderboard
 arena ask gpt-6-luna "Say hi"
+arena write gpt-6-luna --count 3
+arena show gpt-6-luna-1
+arena season bots/*.py gpt-6-luna-1
 
 Bots run in Docker containers. Add --no-sandbox to run them directly in this process:
 faster, but only for code you trust. A season always uses the sandbox.
@@ -26,7 +29,7 @@ from arena.match import Bot, benchmark, load_bot, run_match
 from arena.runner.errors import SandboxError
 from arena.runner.sandbox import SandboxedBot
 from arena.tournament.season import run_season, standings
-from arena.tournament.store import Store
+from arena.tournament.store import BotVersion, Store
 
 DEFAULT_DB = "data/arena.db"
 
@@ -77,8 +80,17 @@ def cmd_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def find_bot(store: Store, bot: str) -> BotVersion:
+    """A .py file, which is saved if it's new, or the name of a saved bot (its newest version)."""
+    if bot.endswith(".py"):
+        return store.add_version(Path(bot).stem, Path(bot).read_text())
+    versions = store.versions(bot)
+    if not versions:
+        raise ValueError(f"there is no saved bot called {bot!r} (files must end in .py)")
+    return versions[-1]
+
+
 def cmd_season(args: argparse.Namespace) -> int:
-    sources = [(Path(file).stem, Path(file).read_text()) for file in args.bots]
     started = time.perf_counter()
 
     def show_progress(done: int, total: int) -> None:
@@ -86,7 +98,7 @@ def cmd_season(args: argparse.Namespace) -> int:
             print(f"  {done}/{total} matches, {time.perf_counter() - started:.0f}s", flush=True)
 
     with Store(args.db) as store:
-        versions = [store.add_version(name, code) for name, code in sources]
+        versions = [find_bot(store, bot) for bot in args.bots]
         try:
             season = run_season(
                 store, versions, args.matches, args.workers, on_progress=show_progress
@@ -148,6 +160,44 @@ def cmd_ask(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_write(args: argparse.Namespace) -> int:
+    from arena.agents import llm, writer  # slow to import
+
+    def show_try(number: int, attempt: writer.Try) -> None:
+        print(f"  try {number}: {_safe_to_print(attempt.problem or 'passed')}", flush=True)
+
+    failures = 0
+    with Store(args.db) as store:
+        ai = llm.MeteredLLM(llm.OpenCodeClient(), store)
+        for _ in range(args.count):
+            name = store.unused_name(args.model)
+            print(name, flush=True)
+            try:
+                result = writer.write_bot(ai, args.model, name, on_try=show_try)
+            except llm.LLMError as error:
+                print(f"error: {_safe_to_print(str(error))}", file=sys.stderr)
+                return 2
+            cost = "unknown cost" if result.cost is None else f"${result.cost:.6f}"
+            if result.bot is None:
+                failures += 1
+                print(f"  not saved: no try passed ({cost})")
+                continue
+            store.add_version(name, result.bot.code, author=args.model, notes=result.bot.strategy)
+            print(f"  saved ({cost}). {_safe_to_print(result.bot.strategy)}")
+        print(f"today: ${store.spent_today():.6f} of ${ai.limit:.2f}")
+    return 1 if failures else 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    with Store(args.db) as store:
+        version = find_bot(store, args.bot)
+    print(f"# {version.bot} v{version.number}, by {version.author}")
+    for line in _safe_to_print(version.notes).splitlines():
+        print(f"# {line}")
+    print(f"\n{_safe_to_print(version.code)}")
+    return 0
+
+
 def _safe_to_print(text: str) -> str:
     """Remove control characters. A terminal obeys some of them: they can hide or fake output."""
     return "".join(c for c in text if c.isprintable() or c in "\n\t")
@@ -187,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     s = sub.add_parser("season", help="every bot plays every other bot; then rate them all")
-    s.add_argument("bots", nargs="+", help="bot files")
+    s.add_argument("bots", nargs="+", help="bot files, or names of saved bots")
     s.add_argument("--matches", type=int, default=500, help="roughly how many (default 500)")
     s.add_argument("--workers", type=int, help="matches at once (default: depends on the machine)")
     s.set_defaults(func=cmd_season)
@@ -201,7 +251,16 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("prompt")
     a.set_defaults(func=cmd_ask)
 
-    for command in (s, t, a):
+    w = sub.add_parser("write", help="have a language model write bots (costs money)")
+    w.add_argument("model", help="for example gpt-6-luna")
+    w.add_argument("--count", type=int, default=1, help="how many bots (default 1)")
+    w.set_defaults(func=cmd_write)
+
+    c = sub.add_parser("show", help="print the code of a saved bot")
+    c.add_argument("bot", help="its name, for example gpt-6-luna-1")
+    c.set_defaults(func=cmd_show)
+
+    for command in (s, t, a, w, c):
         command.add_argument("--db", default=DEFAULT_DB, help=f"database (default {DEFAULT_DB})")
 
     v = sub.add_parser("verify", help="re-simulate a replay and check it is genuine")

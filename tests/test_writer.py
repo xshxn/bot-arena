@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from arena import cli
+from arena.agents import llm, writer
 from arena.agents.draft import BotDraft
 from arena.agents.llm import BudgetError, LLMError, MeteredLLM, Reply
 from arena.agents.prompt import first_messages
@@ -178,9 +180,14 @@ def test_it_gives_up_after_the_last_try(write):
 
 def test_every_try_is_logged_and_reported(write):
     seen = []
-    write(text(BAD), text(GOOD), on_try=lambda n, attempt: seen.append((n, attempt.problem)))
+    write(
+        text(BAD),
+        text(GOOD),
+        name="m-1",
+        on_try=lambda n, attempt: seen.append((n, attempt.problem)),
+    )
     assert seen == [(1, "It played badly."), (2, None)]
-    assert [c.task for c in write.store.calls()] == ["write a bot, try 1", "write a bot, try 2"]
+    assert [c.task for c in write.store.calls()] == ["write m-1, try 1", "write m-1, try 2"]
 
 
 def test_the_budget_can_stop_the_loop(write):
@@ -200,3 +207,74 @@ def test_trouble_that_is_not_the_bots_fault_is_not_a_try(write, error):
         else:
             write(text(GOOD), text(GOOD), test=test)
     assert len(write.client.conversations) == 1
+
+
+# --- the commands ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def arena(tmp_path, monkeypatch, capsys):
+    """arena(command, ..., replies=[...]) runs a command and returns (exit code, out, err)."""
+    monkeypatch.delenv("ARENA_DAILY_LIMIT", raising=False)
+    # write_bot's own default test plays real matches; these tests are only about the commands.
+    real = writer.write_bot
+    monkeypatch.setattr(
+        writer, "write_bot", lambda *a, **options: real(*a, test=only_good_passes, **options)
+    )
+
+    def run(*command, replies=()):
+        monkeypatch.setattr(llm, "OpenCodeClient", lambda: FakeClient(*replies))
+        code = cli.main([*command, "--db", str(tmp_path / "arena.db")])
+        return code, *capsys.readouterr()
+
+    run.db = tmp_path / "arena.db"
+    return run
+
+
+def test_write_saves_bots_with_their_author_and_strategy(arena):
+    code, out, _ = arena("write", "m", "--count", "2", replies=[text(BAD), text(GOOD), text(GOOD)])
+    assert code == 0
+    assert "try 1: It played badly." in out and "try 2: passed" in out and "$0.020000" in out
+    with Store(arena.db) as store:
+        for name in ("m-1", "m-2"):
+            (version,) = store.versions(name)
+            assert (version.author, version.notes) == ("m", "I paint.")
+            assert version.code.strip() == GOOD
+        assert store.calls()[-1].task == "write m-2, try 1"
+
+    # A later run carries on counting instead of overwriting.
+    assert "m-3" in arena("write", "m", replies=[text(GOOD)])[1]
+
+
+def test_a_bot_that_never_passes_is_not_saved(arena):
+    code, out, _ = arena("write", "m", replies=[text(BAD)] * MAX_TRIES)
+    assert code == 1 and "not saved" in out
+    with Store(arena.db) as store:
+        assert store.versions("m-1") == []
+
+
+def test_write_keeps_earlier_bots_when_it_has_to_stop(arena):
+    replies = [text(GOOD), LLMError("HTTP 402: Insufficient account funds")]
+    code, _, err = arena("write", "m", "--count", "3", replies=replies)
+    assert code == 2 and "Insufficient" in err
+    with Store(arena.db) as store:
+        assert len(store.versions("m-1")) == 1
+
+
+def test_show_prints_a_saved_bot_safely(arena):
+    arena("write", "m", replies=[text(GOOD, strategy="Hide\x1b[2J\nthis.")])
+    code, out, _ = arena("show", "m-1")
+    assert code == 0
+    assert "# m-1 v1, by m\n# Hide[2J\n# this." in out and GOOD in out and "\x1b" not in out
+    code, _, err = arena("show", "nobody")
+    assert code == 2 and "no saved bot called 'nobody'" in err
+
+
+def test_find_bot_uses_the_newest_version_or_a_file(tmp_path):
+    file = tmp_path / "mine.py"
+    file.write_text("code")
+    with Store(":memory:") as store:
+        store.add_version("m-1", "old", author="m")
+        newest = store.add_version("m-1", "new", author="m")
+        assert cli.find_bot(store, "m-1") == newest
+        assert cli.find_bot(store, str(file)).bot == "mine"
