@@ -6,7 +6,12 @@ It's one SQLite file, so there is no server to run. The main tables:
                    │       1──* ratings   (one per season)
                    └─ parent_id: the version this one was improved from
 
-A fifth table, llm_calls, logs every request to a language model and what it cost.
+What the models did to make those versions:
+
+    traces 1──* trace_tries 1──* llm_calls   (more than one call if a request had to be repeated)
+
+A trace is the story of one bot being written or rewritten, whether or not that led to a version.
+llm_calls logs every request to a language model: what was sent, what came back and what it cost.
 
 Matches point at a version, not a bot: a bot's code changes over time, and a result only says
 something about the exact code that played. A version's code is therefore never edited.
@@ -152,6 +157,31 @@ CREATE TABLE evolution_steps (          -- one rewrite of one bot
     CHECK ((version_id IS NULL) <> (problem IS NULL))
 ) STRICT;
 """,
+    """
+CREATE TABLE traces (                   -- one bot being written or rewritten
+    id         INTEGER PRIMARY KEY,
+    bot        TEXT NOT NULL,           -- just the name: a bot that never worked is not in bots
+    parent_id  INTEGER REFERENCES bot_versions(id),           -- NULL for a new bot
+    version_id INTEGER REFERENCES bot_versions(id),           -- NULL if nothing came of it
+    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP        -- UTC
+) STRICT;
+CREATE INDEX traces_by_bot ON traces (bot);
+
+CREATE TABLE trace_tries (
+    id       INTEGER PRIMARY KEY,
+    trace_id INTEGER NOT NULL REFERENCES traces(id),
+    number   INTEGER NOT NULL,          -- 1, 2, 3... within each trace
+    passed   INTEGER CHECK (passed IN (0, 1)),                -- NULL if it was never tested
+    problem  TEXT,                      -- what the model was told was wrong
+    UNIQUE (trace_id, number)
+) STRICT;
+
+-- What was sent and what came back, as gzipped JSON.
+ALTER TABLE llm_calls ADD COLUMN messages BLOB;
+ALTER TABLE llm_calls ADD COLUMN reply BLOB;
+ALTER TABLE llm_calls ADD COLUMN try_id INTEGER REFERENCES trace_tries(id);
+CREATE INDEX llm_calls_by_try ON llm_calls (try_id);
+""",
 ]
 
 
@@ -234,6 +264,26 @@ class CallRecord:
     output_tokens: int | None
     cost: float | None
     seconds: float | None
+
+
+@dataclass(frozen=True)
+class TraceTry:
+    number: int
+    passed: bool | None  # None if it was never tested: the request failed, or we were stopped
+    problem: str | None
+    calls: tuple[CallRecord, ...]  # the last one is the one that was answered, if any was
+
+
+@dataclass(frozen=True)
+class Trace:
+    """How a model wrote or rewrote one bot."""
+
+    id: int
+    bot: str
+    parent_id: int | None
+    version_id: int | None
+    started_at: str
+    tries: tuple[TraceTry, ...]
 
 
 class Store:
@@ -403,7 +453,7 @@ class Store:
     ) -> int:
         """Save a finished match and return its id. versions[0] played as player 0."""
         replay = outcome.replay
-        packed = gzip.compress(json.dumps(replay).encode()) if keep_replay else None
+        packed = _pack(replay) if keep_replay else None
         result = outcome.result
         with self._transaction():
             match_id = self._db.execute(
@@ -546,10 +596,18 @@ class Store:
 
     # --- requests to language models --------------------------------------------------------
 
-    def start_call(self, model: str, task: str) -> int:
+    def start_call(
+        self,
+        model: str,
+        task: str,
+        messages: Sequence[Mapping[str, str]] = (),
+        try_id: int | None = None,
+    ) -> int:
         """Log a request that is about to be sent, and return its id for finish_call()."""
         call_id = self._db.execute(
-            "INSERT INTO llm_calls (model, task, status) VALUES (?, ?, 'started')", (model, task)
+            """INSERT INTO llm_calls (model, task, status, messages, try_id)
+               VALUES (?, ?, 'started', ?, ?)""",
+            (model, task, _pack(list(messages)), try_id),
         ).lastrowid
         assert call_id is not None
         return call_id
@@ -562,11 +620,12 @@ class Store:
         input_tokens: int | None = None,
         output_tokens: int | None = None,
         error: str | None = None,
+        reply: str | None = None,
     ) -> None:
         """Fill in how a request went. Giving an error marks it as failed."""
         self._db.execute(
             """UPDATE llm_calls SET status = ?, error = ?, input_tokens = ?, output_tokens = ?,
-                                    cost = ?, seconds = ? WHERE id = ?""",
+                                    cost = ?, seconds = ?, reply = ? WHERE id = ?""",
             (
                 "failed" if error is not None else "ok",
                 _clean(error),
@@ -574,6 +633,7 @@ class Store:
                 output_tokens,
                 cost,
                 seconds,
+                None if reply is None else _pack(reply),
                 call_id,
             ),
         )
@@ -585,13 +645,84 @@ class Store:
             (UNKNOWN_COST,),
         ).fetchone()[0]
 
-    def calls(self) -> list[CallRecord]:
-        """Every request, oldest first."""
+    def calls(self, try_id: int | None = None) -> list[CallRecord]:
+        """Every request, or only those of one try. Oldest first."""
         rows = self._db.execute(
             """SELECT id, model, task, status, error, input_tokens, output_tokens, cost, seconds
-               FROM llm_calls ORDER BY id"""
+               FROM llm_calls WHERE ? IS NULL OR try_id = ? ORDER BY id""",
+            (try_id, try_id),
         )
         return [CallRecord(**row) for row in rows]
+
+    def conversation(self, call_id: int) -> tuple[list[dict[str, str]], str | None]:
+        """The messages that were sent, and the reply if there was one."""
+        row = self._db.execute(
+            "SELECT messages, reply FROM llm_calls WHERE id = ?", (call_id,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"no request with id {call_id}")
+        # Requests from before this was saved have neither.
+        messages = [] if row["messages"] is None else _unpack(row["messages"])
+        return messages, None if row["reply"] is None else _unpack(row["reply"])
+
+    # --- traces: how each version was made ----------------------------------------------------
+
+    def start_trace(self, bot: str, parent_id: int | None = None) -> int:
+        trace_id = self._db.execute(
+            "INSERT INTO traces (bot, parent_id) VALUES (?, ?)", (bot, parent_id)
+        ).lastrowid
+        assert trace_id is not None
+        return trace_id
+
+    def start_try(self, trace_id: int, number: int) -> int:
+        try_id = self._db.execute(
+            "INSERT INTO trace_tries (trace_id, number) VALUES (?, ?)", (trace_id, number)
+        ).lastrowid
+        assert try_id is not None
+        return try_id
+
+    def finish_try(self, try_id: int, problem: str | None) -> None:
+        """No problem means that the bot passed."""
+        self._db.execute(
+            "UPDATE trace_tries SET passed = ?, problem = ? WHERE id = ?",
+            (int(problem is None), None if problem is None else _storable(problem), try_id),
+        )
+
+    def finish_trace(self, trace_id: int, version_id: int) -> None:
+        """Remember which version came out of it."""
+        self._db.execute("UPDATE traces SET version_id = ? WHERE id = ?", (version_id, trace_id))
+
+    def traces(self, bot: str) -> list[Trace]:
+        """Every time a model worked on this bot, oldest first."""
+        rows = self._db.execute("SELECT * FROM traces WHERE bot = ? ORDER BY id", (bot,))
+        return [Trace(**row, tries=self._tries(row["id"])) for row in rows.fetchall()]
+
+    def _tries(self, trace_id: int) -> tuple[TraceTry, ...]:
+        rows = self._db.execute(
+            "SELECT * FROM trace_tries WHERE trace_id = ? ORDER BY number", (trace_id,)
+        ).fetchall()
+        return tuple(
+            TraceTry(
+                number=row["number"],
+                passed=None if row["passed"] is None else bool(row["passed"]),
+                problem=row["problem"],
+                calls=tuple(self.calls(row["id"])),
+            )
+            for row in rows
+        )
+
+
+def _pack(value: Any) -> bytes:
+    return gzip.compress(json.dumps(value).encode())
+
+
+def _unpack(packed: bytes) -> Any:
+    return json.loads(gzip.decompress(packed))
+
+
+def _storable(text: str) -> str:
+    """Without the characters that SQLite refuses to store."""
+    return text.encode("utf-8", "replace").decode()
 
 
 def _clean(error: str | None) -> str | None:
@@ -599,4 +730,4 @@ def _clean(error: str | None) -> str | None:
     refuses to store. A hostile bot must not be able to stop its own loss being saved."""
     if error is None:
         return None
-    return error[:MAX_ERROR_CHARS].encode("utf-8", "replace").decode()
+    return _storable(error[:MAX_ERROR_CHARS])

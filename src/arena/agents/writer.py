@@ -2,6 +2,9 @@
 
 The model never sees the arena's code and can't run anything itself. All it gets is the
 conversation, which grows with each try: its own reply, then what we found wrong with it.
+
+Every step is saved as it happens (see traces in tournament/store.py), so it's always possible
+to look up what the model was told, what it answered and why that was refused.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ class Try:
 
 @dataclass(frozen=True)
 class WriteResult:
+    trace_id: int
     tries: tuple[Try, ...]
 
     @property
@@ -52,13 +56,22 @@ def write_bot(
     on_try: Callable[[int, Try], None] = lambda number, attempt: None,
 ) -> WriteResult:
     """Have a model write a bot, with up to max_tries attempts. `name` only labels the requests
-    in the log.
+    and the trace. If you save the bot, connect them with store.finish_trace().
 
     Raises LLMError if the model can't be reached or the budget is used up, and SandboxError if
     Docker fails: neither is the bot's fault, so neither should use up a try.
     """
     return _ask_until_it_works(
-        llm, model, first_messages(), read_draft, test, f"write {name}", max_tries, on_try
+        llm,
+        model,
+        first_messages(),
+        read_draft,
+        test,
+        task=f"write {name}",
+        bot=name,
+        parent_id=None,
+        max_tries=max_tries,
+        on_try=on_try,
     )
 
 
@@ -88,10 +101,18 @@ def revise_bot(
             raise DraftError(f"your code is exactly the same as v{number}, so nothing would change")
         return draft
 
-    task = f"revise {bot.bot} v{bot.number}"
     messages = revision_messages(bot, study, history, verdicts)
     return _ask_until_it_works(
-        llm, bot.author, messages, read_new_version, test, task, max_tries, on_try
+        llm,
+        bot.author,
+        messages,
+        read_new_version,
+        test,
+        task=f"revise {bot.bot} v{bot.number}",
+        bot=bot.bot,
+        parent_id=bot.id,
+        max_tries=max_tries,
+        on_try=on_try,
     )
 
 
@@ -102,21 +123,26 @@ def _ask_until_it_works(
     read: Callable[[Reply], Draft],
     test: Callable[[str], str | None],
     task: str,
+    bot: str,
+    parent_id: int | None,
     max_tries: int,
     on_try: Callable[[int, Try], None],
 ) -> WriteResult:
     if max_tries < 1:
         raise ValueError("max_tries must be at least 1")
+    trace_id = llm.store.start_trace(bot, parent_id)
     tries: list[Try] = []
     for number in range(1, max_tries + 1):
-        reply = llm.ask(model, messages, task=f"{task}, try {number}")
+        try_id = llm.store.start_try(trace_id, number)
+        reply = llm.ask(model, messages, f"{task}, try {number}", try_id)
         attempt = _check(reply, read, test)
+        llm.store.finish_try(try_id, attempt.problem)
         tries.append(attempt)
         on_try(number, attempt)
         if attempt.problem is None:
             break
         messages = messages + _feedback(attempt)
-    return WriteResult(tuple(tries))
+    return WriteResult(trace_id, tuple(tries))
 
 
 def _check(reply: Reply, read: Callable[[Reply], Draft], test: Callable[[str], str | None]) -> Try:

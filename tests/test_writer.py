@@ -258,12 +258,13 @@ def test_the_model_learns_what_became_of_its_ideas():
 @pytest.fixture
 def revise():
     with Store(":memory:") as store:
+        v1, v2 = (store.add_version(v.bot, v.code, v.author, notes=v.notes) for v in (V1, V2))
 
         def run(*texts, reports=("REPORT",)):
             run.client = FakeClient(*texts)
             llm = MeteredLLM(run.client, store, 1.0, sleep=lambda _: None)
             return revise_bot(
-                llm, V2, Study("", list(reports)), [V1, V2], {}, test=only_good_passes
+                llm, v2, Study("", list(reports)), [v1, v2], {}, test=only_good_passes
             )
 
         run.store = store

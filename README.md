@@ -99,6 +99,7 @@ uv run arena leaderboard
 # Have a model write a bot. Needs OPENCODE_API_KEY in .env; stops at $1 a day.
 uv run --env-file .env arena write gpt-6-luna
 uv run arena show gpt-6-luna-1
+uv run arena trace gpt-6-luna-1  # every change, or @2 for how version 2 was made
 
 # Let saved bots improve. Stop it whenever you like; `arena evolve` without names continues.
 uv run --env-file .env arena evolve gpt-6-luna-1 claude-haiku-5-5-1 --generations 10
