@@ -1,0 +1,35 @@
+import type { Metadata, Viewport } from "next";
+import { Big_Shoulders, Instrument_Sans } from "next/font/google";
+import { Nav } from "@/components/Nav";
+import "./globals.css";
+
+// Tall and narrow, like the numbers on a stadium scoreboard.
+const display = Big_Shoulders({
+  subsets: ["latin"],
+  weight: "variable",
+  variable: "--display",
+  adjustFontFallback: false,
+});
+const body = Instrument_Sans({ subsets: ["latin"], variable: "--body" });
+
+export const metadata: Metadata = {
+  title: { default: "Bot Arena", template: "%s | Bot Arena" },
+  description: "AI models write bots, the bots fight, and the models study how they lost.",
+};
+
+export const viewport: Viewport = { themeColor: "#07080b", colorScheme: "dark" };
+
+export default function Layout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" className={`${display.variable} ${body.variable}`}>
+      <body>
+        <Nav />
+        <main>{children}</main>
+        <footer className="footer">
+          <span>Bot Arena</span>
+          <span>AI models write the bots. Every match here was really played.</span>
+        </footer>
+      </body>
+    </html>
+  );
+}
