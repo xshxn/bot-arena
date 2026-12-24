@@ -296,12 +296,19 @@ class Study(NamedTuple):
     losses: list[str]  # reports on a few of them; empty if it never lost
 
 
-def study_season(store: Store, season: int, version_id: int, count: int = REPORTS) -> Study:
+def study_season(
+    store: Store, season: int, version_id: int, count: int = REPORTS, details: bool = True
+) -> Study:
     """Everything worth knowing about how a version did in a season.
 
     Opponents are not named: a name like "collector_bot" would give away the winner's strategy.
+
+    Without `details`, it's only the results: who won and the final scores of the same losses. That
+    is for measuring how much the details help.
     """
     matches = [m for m in store.matches(season) if version_id in m.versions]
+    if not details:
+        return _results_only(matches, version_id, count)
     played = []
     for match in matches:
         if replay := store.replay(match.id):
@@ -314,6 +321,18 @@ def study_season(store: Store, season: int, version_id: int, count: int = REPORT
         assert replay is not None  # pick_losses only returns matches with a replay
         losses.append(report(replay, me, match.last_error[me]))
     return Study(overview(played, version_id), losses)
+
+
+def _results_only(matches: Sequence[MatchRecord], version_id: int, count: int) -> Study:
+    won = sum(m.winner == m.versions.index(version_id) for m in matches)
+    drawn = sum(m.winner is None for m in matches)
+    losses = []
+    for match in pick_losses(matches, version_id, count):
+        me = match.versions.index(version_id)
+        mine, theirs = match.scores[me], match.scores[1 - me]
+        losses.append(f"Painted cells at the end: you {mine}, the enemy {theirs}.")
+    record = f"It won {won}, drew {drawn} and lost {len(matches) - won - drawn}"
+    return Study(f"{record} of {len(matches)} matches.", losses)
 
 
 def overview(played: Sequence[tuple[MatchRecord, tuple[Side, Side]]], version_id: int) -> str:

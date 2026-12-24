@@ -58,11 +58,15 @@ def world(tmp_path, monkeypatch):
     def judge(old, new, others, **options):
         assert new.parent_id == old.id
         judged.append((new.bot, new.number, old.number))
+        world.others.append([v.bot for v in others])
+        world.versions.append(others)
+        world.strict.append(options["must_improve"])
         if len(judged) == world.stop_at:
             raise KeyboardInterrupt
         return Verdict(new.number % 2 == 0, f"won {new.number}", 1, 2, 3, 4, 5)
 
     world = type("World", (), {"stop_at": None, "judged": judged, "path": tmp_path / "arena.db"})
+    world.others, world.versions, world.strict = [], [], []
     monkeypatch.setattr(season_module, "play_all", fake_play_all)
     monkeypatch.setattr(evolve_module, "MATCHES_PER_GENERATION", 10)
     monkeypatch.setattr(evolve_module, "judge_version", judge)
@@ -169,6 +173,48 @@ def test_a_bot_that_never_loses_is_left_alone(world, monkeypatch):
     assert client.count == 0 and is_finished(world.store, this)
 
 
+def test_held_out_bots_are_never_met(world):
+    store = world.store
+    away = store.version(1)
+    this = start(store, world.bots, 2, held_out=[away])
+    assert this.held_out == (away.id,) and away.id not in this.field
+    evolve(store, MeteredLLM(FakeClient(), store, 1.0), this)
+    for generation in (1, 2):
+        assert away.id not in store.ratings(store.evolution_season(this.id, generation))
+    assert all(away.bot not in others for others in world.others)
+    with pytest.raises(ValueError, match="can't evolve and be held out"):
+        start(store, world.bots, 1, held_out=[world.bots[0]])
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_a_strict_run_compares_with_bots_that_never_change(world, strict):
+    store = world.store
+    this = start(store, world.bots, 3, strict=strict)
+    evolve(store, MeteredLLM(FakeClient(), store, 1.0), this)
+    assert world.strict == [strict] * 6
+    last = world.versions[-1]  # for "b" in the third generation, when "a" is at v2
+    assert {v.bot for v in last} == {"human-1", "human-2", "a"}
+    assert {v.number for v in last if v.bot == "a"} == {1 if strict else 2}
+
+
+def test_without_reports_the_models_see_only_results(world):
+    client = FakeClient()
+    this = start(world.store, world.bots, 1, reports=False)
+    evolve(world.store, MeteredLLM(client, world.store, 1.0), this)
+    for prompt in client.prompts:
+        seen = prompt[prompt.index("last season") : prompt.index("# Your task")]
+        assert "It won " in seen and "Painted cells at the end: you " in seen
+        assert "energy" not in seen.lower() and "units" not in seen.lower()
+
+
+def test_settings_survive_a_restart(world):
+    start(world.store, world.bots, 1, [world.store.version(1)], strict=True, reports=False)
+    with Store(world.path) as again:
+        run = again.last_evolution()
+    assert (run.strict, run.reports, run.held_out) == (True, False, (1,))
+    assert run.starts == tuple(bot.id for bot in world.bots)
+
+
 def test_what_a_run_needs(world):
     human = world.store.version(1)
     for bots, generations, problem in [
@@ -199,6 +245,9 @@ def test_the_command_starts_and_continues(world, monkeypatch, capsys):
 
     code, out, err = command(FakeClient(fail_at=2), "a", "b", "--generations", "2")
     assert code == 2 and "arena evolve" in err and "KEPT" in out
+
+    code, _, err = command(FakeClient(), "a", "b", "--strict")
+    assert code == 2 and "keeps the settings" in err
 
     code, _, err = command(FakeClient(), "a")
     assert code == 2 and "a, b" in err  # another run isn't finished

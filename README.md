@@ -102,7 +102,9 @@ uv run arena show gpt-6-luna-1
 uv run arena trace gpt-6-luna-1  # every change, or @2 for how version 2 was made
 
 # Let saved bots improve. Stop it whenever you like; `arena evolve` without names continues.
-uv run --env-file .env arena evolve gpt-6-luna-1 claude-haiku-5-5-1 --generations 10
+uv run --env-file .env arena evolve gpt-6-luna-1 claude-haiku-5-5-1 --generations 10 \
+    --hold-out collector_bot spreader_bot
+uv run arena exam  # did they get stronger against the bots that were held out?
 uv run arena season bots/*.py gpt-6-luna-1
 
 uv run pytest
