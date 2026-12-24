@@ -22,11 +22,23 @@ from arena.tournament.store import BotVersion, Evolution, Step, Store
 MATCHES_PER_GENERATION = 100  # about; everybody meets at least twice, once from each side
 
 
-def start(store: Store, bots: Sequence[BotVersion], generations: int) -> Evolution:
+def start(
+    store: Store,
+    bots: Sequence[BotVersion],
+    generations: int,
+    held_out: Sequence[BotVersion] = (),
+    strict: bool = False,
+    reports: bool = True,
+) -> Evolution:
     """Prepare a run. The bots evolve, and everyone else from the latest season stays the same.
 
     Those others are what progress is measured against: if everybody changed at the same time, a
     better win rate could also mean that the opponents got worse.
+
+    The settings are saved with the run, so continuing it can't mix them up:
+    - held_out: bots that stay away, so the exam can use them (see tournament/exam.py)
+    - strict: a new version must be clearly better against bots that never change, too
+    - reports: whether the models read why they lost, or only the results
     """
     if generations < 1:
         raise ValueError("there must be at least one generation")
@@ -36,11 +48,15 @@ def start(store: Store, bots: Sequence[BotVersion], generations: int) -> Evoluti
     for bot in bots:
         if bot.author == "human":
             raise ValueError(f"{bot.bot} was written by a human, so no model can revise it")
+    away = {bot.bot for bot in held_out}
+    if both := names & away:
+        raise ValueError(f"{', '.join(sorted(both))} can't evolve and be held out")
     season = store.last_rated_season()
-    field = [v for v in other_bots(store, season, "") if v.bot not in names] if season else []
+    others = other_bots(store, season, "") if season else []
+    field = [v for v in others if v.bot not in names | away]
     if not field:
         raise ValueError("there is no finished season with other bots to play against")
-    return store.start_evolution(bots, field, generations)
+    return store.start_evolution(bots, field, generations, held_out, strict, reports)
 
 
 def is_finished(store: Store, run: Evolution) -> bool:
@@ -70,20 +86,25 @@ def evolve(
         for bot in run.bots:
             step = steps.get((generation, bot))
             if step is None:
-                step = _rewrite(store, llm, bot, season, say)
+                step = _rewrite(store, llm, run, bot, season, say)
                 store.save_step(run.id, generation, bot, step)
             if step.version_id is None or step.version_id in store.verdicts(bot):
                 continue
-            _judge(store, store.version(step.version_id), season, say)
+            _judge(store, run, store.version(step.version_id), season, say)
 
 
 def _rewrite(
-    store: Store, llm: MeteredLLM, bot: str, season: int, say: Callable[[str], None]
+    store: Store,
+    llm: MeteredLLM,
+    run: Evolution,
+    bot: str,
+    season: int,
+    say: Callable[[str], None],
 ) -> Step:
     """Have the model write the next version. It counts as this generation's step even if it
     fails, because otherwise one hopeless bot could use up the whole budget."""
     version = _current(store, bot)
-    study = study_season(store, season, version.id)
+    study = study_season(store, season, version.id, details=run.reports)
     if not study.losses:
         say(f"{bot} v{version.number} lost no matches, so there is nothing to learn")
         return Step(None, "it lost no matches")
@@ -97,12 +118,27 @@ def _rewrite(
     return Step(new.id, None)
 
 
-def _judge(store: Store, new: BotVersion, season: int, say: Callable[[str], None]) -> None:
+def _judge(
+    store: Store, run: Evolution, new: BotVersion, season: int, say: Callable[[str], None]
+) -> None:
     assert new.parent_id is not None
-    verdict = judge_version(store.version(new.parent_id), new, other_bots(store, season, new.bot))
+    if run.strict:
+        others = _never_changing(store, run, new.bot)
+    else:
+        others = other_bots(store, season, new.bot)
+    parent = store.version(new.parent_id)
+    verdict = judge_version(parent, new, others, must_improve=run.strict)
     store.save_verdict(new.id, verdict)
     decision = "KEPT" if verdict.accepted else "REJECTED"
     say(f"{new.bot} v{new.number} {decision}: it {verdict.reason}")
+
+
+def _never_changing(store: Store, run: Evolution, bot: str) -> list[BotVersion]:
+    """The field, and the other evolving bots as they were at the start. Many bots in the field are
+    beaten by every version, which says nothing. The starting versions are closer in strength."""
+    starts = [store.version(version_id) for version_id in run.starts]
+    field = [store.version(version_id) for version_id in run.field]
+    return field + [version for version in starts if version.bot != bot]
 
 
 def _current(store: Store, bot: str) -> BotVersion:

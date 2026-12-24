@@ -132,6 +132,44 @@ def test_small_differences_against_others_are_put_down_to_luck(play):
     assert verdict.accepted and (verdict.better, verdict.worse) == (10, 10)
 
 
+def better_and_worse(better, worse):
+    """The new version wins `better` games that the old one loses, and the other way round."""
+    seen = {OLD: iter(range(10_000)), NEW: iter(range(10_000))}
+
+    def field(job):
+        me = version_in(job)
+        other = next(v for v in job.versions if v != me)
+        n = next(seen[me])  # both versions play the same games in the same order
+        if n < better:
+            return me if me == NEW else other
+        if n < better + worse:
+            return me if me == OLD else other
+        return me
+
+    return field
+
+
+@pytest.mark.parametrize(
+    ("better", "worse", "normal", "strict"),
+    [(20, 5, True, True), (10, 10, True, False), (4, 0, True, False), (5, 20, False, False)],
+)
+def test_the_stricter_check_wants_to_see_progress(play, better, worse, normal, strict):
+    for must_improve, accepted in ((False, normal), (True, strict)):
+        play(duel(90, field=better_and_worse(better, worse)))
+        verdict = judge_version(OLD, NEW, OTHERS, must_improve=must_improve)
+        assert (verdict.better, verdict.worse) == (better, worse)
+        assert verdict.accepted == accepted
+        assert ("isn't clearly better" in verdict.reason) == (must_improve and not accepted)
+
+
+def test_the_stricter_check_still_needs_the_first_one(play):
+    jobs = play(duel(58))
+    assert not judge_version(OLD, NEW, OTHERS, must_improve=True).accepted
+    assert len(jobs) == 100
+    with pytest.raises(ValueError, match="no other bots"):
+        judge_version(OLD, NEW, [], must_improve=True)
+
+
 def test_the_games_are_fair_and_new_for_every_version(play):
     jobs = play(duel(100))
     judge_version(OLD, NEW, OTHERS)

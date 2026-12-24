@@ -182,6 +182,30 @@ ALTER TABLE llm_calls ADD COLUMN reply BLOB;
 ALTER TABLE llm_calls ADD COLUMN try_id INTEGER REFERENCES trace_tries(id);
 CREATE INDEX llm_calls_by_try ON llm_calls (try_id);
 """,
+    """
+-- How a run differs from a normal one, for experiments.
+ALTER TABLE evolutions ADD COLUMN strict INTEGER NOT NULL DEFAULT 0 CHECK (strict IN (0, 1));
+ALTER TABLE evolutions ADD COLUMN reports INTEGER NOT NULL DEFAULT 1 CHECK (reports IN (0, 1));
+
+CREATE TABLE evolution_held_out (       -- never met during the run, so they can judge it
+    evolution_id INTEGER NOT NULL REFERENCES evolutions(id),
+    version_id   INTEGER NOT NULL REFERENCES bot_versions(id),
+    PRIMARY KEY (evolution_id, version_id)
+) STRICT;
+
+CREATE TABLE exams (                    -- two versions on the same games against one opponent
+    old_id   INTEGER NOT NULL REFERENCES bot_versions(id),
+    new_id   INTEGER NOT NULL REFERENCES bot_versions(id),
+    opponent INTEGER NOT NULL REFERENCES bot_versions(id),
+    games    INTEGER NOT NULL,          -- that each version played
+    old_wins INTEGER NOT NULL,
+    new_wins INTEGER NOT NULL,
+    better   INTEGER NOT NULL,          -- games that only the new version won
+    worse    INTEGER NOT NULL,
+    taken_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (old_id, new_id, opponent)
+) STRICT;
+""",
 ]
 
 
@@ -241,7 +265,11 @@ class Evolution:
     id: int
     generations: int
     bots: tuple[str, ...]  # the ones that evolve
+    starts: tuple[int, ...]  # their versions at the start, in the same order
     field: tuple[int, ...]  # version ids of the ones that stay the same
+    held_out: tuple[int, ...] = ()  # version ids of the ones kept for the exam
+    strict: bool = False  # must a new version be clearly better against the others?
+    reports: bool = True  # do the models get to read why they lost?
 
 
 class Step(NamedTuple):
@@ -538,12 +566,23 @@ class Store:
     # --- evolution runs ---------------------------------------------------------------------
 
     def start_evolution(
-        self, bots: Sequence[BotVersion], field: Sequence[BotVersion], generations: int
+        self,
+        bots: Sequence[BotVersion],
+        field: Sequence[BotVersion],
+        generations: int,
+        held_out: Sequence[BotVersion] = (),
+        strict: bool = False,
+        reports: bool = True,
     ) -> Evolution:
         with self._transaction():
             run_id = self._db.execute(
-                "INSERT INTO evolutions (generations) VALUES (?)", (generations,)
+                "INSERT INTO evolutions (generations, strict, reports) VALUES (?, ?, ?)",
+                (generations, int(strict), int(reports)),
             ).lastrowid
+            self._db.executemany(
+                "INSERT INTO evolution_held_out (evolution_id, version_id) VALUES (?, ?)",
+                [(run_id, v.id) for v in held_out],
+            )
             self._db.executemany(
                 "INSERT INTO evolution_bots (evolution_id, version_id, evolves) VALUES (?, ?, ?)",
                 [(run_id, v.id, 1) for v in bots] + [(run_id, v.id, 0) for v in field],
@@ -562,11 +601,19 @@ class Store:
                WHERE e.evolution_id = ? ORDER BY e.version_id""",
             (run["id"],),
         ).fetchall()
+        held_out = self._db.execute(
+            "SELECT version_id FROM evolution_held_out WHERE evolution_id = ? ORDER BY version_id",
+            (run["id"],),
+        )
         return Evolution(
             id=run["id"],
             generations=run["generations"],
             bots=tuple(m["name"] for m in members if m["evolves"]),
+            starts=tuple(m["version_id"] for m in members if m["evolves"]),
             field=tuple(m["version_id"] for m in members if not m["evolves"]),
+            held_out=tuple(row["version_id"] for row in held_out),
+            strict=bool(run["strict"]),
+            reports=bool(run["reports"]),
         )
 
     def save_evolution_season(self, run_id: int, generation: int, season: int) -> None:
@@ -593,6 +640,20 @@ class Store:
         """(generation, bot) -> what happened. Steps that weren't reached yet are missing."""
         rows = self._db.execute("SELECT * FROM evolution_steps WHERE evolution_id = ?", (run_id,))
         return {(r["generation"], r["bot"]): Step(r["version_id"], r["problem"]) for r in rows}
+
+    def save_exam(self, old_id: int, new_id: int, results: Mapping[int, Any]) -> None:
+        """Results by opponent, as tournament/exam.py returns them. Replaces an earlier exam of the
+        same two versions."""
+        with self._transaction():
+            self._db.executemany(
+                """INSERT OR REPLACE INTO exams
+                   (old_id, new_id, opponent, games, old_wins, new_wins, better, worse)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    (old_id, new_id, opponent, r.games, r.old_wins, r.new_wins, r.better, r.worse)
+                    for opponent, r in results.items()
+                ],
+            )
 
     # --- requests to language models --------------------------------------------------------
 

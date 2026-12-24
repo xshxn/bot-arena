@@ -13,7 +13,8 @@ arena trace gpt-6-luna-1@2
 arena study gpt-6-luna-1
 arena revise gpt-6-luna-1
 arena judge gpt-6-luna-1@2
-arena evolve gpt-6-luna-1 claude-haiku-5-5-1 --generations 10
+arena evolve gpt-6-luna-1 claude-haiku-5-5-1 --generations 10 --hold-out collector_bot
+arena exam
 arena season bots/*.py gpt-6-luna-1
 
 Bots run in Docker containers. Add --no-sandbox to run them directly in this process:
@@ -34,9 +35,11 @@ from arena.engine.state import GameConfig
 from arena.match import Bot, benchmark, load_bot, run_match
 from arena.runner.errors import SandboxError
 from arena.runner.sandbox import SandboxedBot
+from arena.tournament.exam import SEEDS as EXAM_SEEDS
+from arena.tournament.exam import ExamResult, take_exam
 from arena.tournament.gate import judge_version, other_bots
 from arena.tournament.season import run_season, standings
-from arena.tournament.store import BotVersion, CallRecord, Store, Trace
+from arena.tournament.store import BotVersion, CallRecord, Evolution, Store, Trace
 
 if TYPE_CHECKING:
     from arena.agents import writer
@@ -354,13 +357,27 @@ def cmd_evolve(args: argparse.Namespace) -> int:
         if run is None or evolve.is_finished(store, run):
             if not args.bots:
                 raise ValueError("which bots should evolve? (no earlier run is waiting)")
-            run = evolve.start(store, [find_bot(store, b) for b in args.bots], args.generations)
+            run = evolve.start(
+                store,
+                [find_bot(store, b) for b in args.bots],
+                args.generations,
+                held_out=[find_bot(store, b) for b in args.hold_out],
+                strict=args.strict,
+                reports=args.reports,
+            )
         elif args.bots and set(args.bots) != set(run.bots):
             raise ValueError(
                 f"the run with {', '.join(run.bots)} isn't finished. Continue it with: arena evolve"
             )
+        elif args.hold_out or args.strict or not args.reports:
+            raise ValueError(
+                "an unfinished run keeps the settings it started with. "
+                "Continue it with: arena evolve"
+            )
         else:
             print(f"continuing the run with {', '.join(run.bots)}")
+        for line in _settings(store, run):
+            print(line)
         ai = llm.MeteredLLM(llm.OpenCodeClient(), store)
         try:
             evolve.evolve(store, ai, run, _say)
@@ -373,6 +390,61 @@ def cmd_evolve(args: argparse.Namespace) -> int:
             print(line)
         print(f"today: ${store.spent_today():.6f} of ${ai.limit:.2f}")
     return 0
+
+
+def _settings(store: Store, run: Evolution) -> list[str]:
+    lines = []
+    if run.held_out:
+        names = ", ".join(store.version(version_id).bot for version_id in run.held_out)
+        lines.append(f"held out for the exam: {names}")
+    if run.strict:
+        lines.append("a new version must be clearly better against bots that never change")
+    if not run.reports:
+        lines.append("the models see only the results of their matches, not the reports")
+    return lines
+
+
+def cmd_exam(args: argparse.Namespace) -> int:
+    with Store(args.db) as store:
+        run = store.last_evolution()
+        if run is None:
+            raise ValueError("there is no evolution run to examine")
+        if not run.held_out:
+            raise ValueError("no bots were held out of the last run (see arena evolve --hold-out)")
+        if unknown := set(args.bots) - set(run.bots):
+            raise ValueError(f"not in the last run: {', '.join(sorted(unknown))}")
+        opponents = [store.version(version_id) for version_id in run.held_out]
+        print(f"against {', '.join(v.bot for v in opponents)}, which these bots have never met")
+        for bot, start_id in zip(run.bots, run.starts, strict=True):
+            if args.bots and bot not in args.bots:
+                continue
+            old, new = store.version(start_id), store.current(bot)
+            assert new is not None  # it had a version when the run started
+            if new.id == old.id:
+                print(f"\n{bot}: still v{old.number}, so there is nothing to compare")
+                continue
+            results = take_exam(old, new, opponents, args.seeds)
+            store.save_exam(old.id, new.id, results)
+            print(f"\n{bot}: v{old.number} -> v{new.number}")
+            for opponent in opponents:
+                print(f"  {_exam_line(opponent.bot, results[opponent.id])}")
+            total = sum(results.values(), ExamResult(0, 0, 0, 0, 0))
+            print(f"  {_exam_line('all', total)}")
+            print(f"  {_exam_conclusion(total)}", flush=True)
+    return 0
+
+
+def _exam_line(name: str, r: ExamResult) -> str:
+    return f"{name}: won {r.old_wins} -> {r.new_wins} of {r.games}"
+
+
+def _exam_conclusion(r: ExamResult) -> str:
+    if r.chance >= 0.05:
+        word = "no clear difference"
+    else:
+        word = "stronger" if r.better > r.worse else "weaker"
+    changed = f"{r.better} games turned into wins, {r.worse} into losses or draws"
+    return f"{word}: {changed} (p = {r.chance:.3f})"
 
 
 def _say(text: str) -> None:
@@ -519,9 +591,34 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("evolve", help="improve bots over many generations (costs money)")
     e.add_argument("bots", nargs="*", help="saved bots; leave out to continue the last run")
     e.add_argument("--generations", type=int, default=10, help="default 10")
+    e.add_argument(
+        "--hold-out",
+        nargs="+",
+        default=[],
+        metavar="BOT",
+        help="keep these bots away from the run, for arena exam",
+    )
+    e.add_argument(
+        "--strict",
+        action="store_true",
+        help="a new version must also be clearly better against bots that never change",
+    )
+    e.add_argument(
+        "--no-reports",
+        dest="reports",
+        action="store_false",
+        help="tell the models only their results, not why they lost",
+    )
     e.set_defaults(func=cmd_evolve)
 
-    for command in (s, t, a, w, c, x, d, r, j, e):
+    q = sub.add_parser("exam", help="test the last run's bots against bots they have never met")
+    q.add_argument("bots", nargs="*", help="only these (default: all that evolved)")
+    q.add_argument(
+        "--seeds", type=int, default=EXAM_SEEDS, help=f"maps per opponent (default {EXAM_SEEDS})"
+    )
+    q.set_defaults(func=cmd_exam)
+
+    for command in (s, t, a, w, c, x, d, r, j, e, q):
         command.add_argument("--db", default=DEFAULT_DB, help=f"database (default {DEFAULT_DB})")
 
     v = sub.add_parser("verify", help="re-simulate a replay and check it is genuine")
