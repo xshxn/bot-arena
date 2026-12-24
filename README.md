@@ -109,3 +109,10 @@ uv run arena season bots/*.py gpt-6-luna-1
 
 uv run pytest
 ```
+
+The website is in [web](web). It needs Node.js:
+
+```bash
+uv run python scripts/export.py data/arena.db web/public/data  # only to update its data
+cd web && npm install && npm run dev
+```
