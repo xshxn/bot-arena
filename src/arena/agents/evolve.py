@@ -92,6 +92,7 @@ def _rewrite(
         say(f"{bot} v{version.number}: no try gave a working bot")
         return Step(None, "no try gave a working bot")
     new = store.add_version(bot, result.bot.code, version.author, version.id, result.bot.notes)
+    store.finish_trace(result.trace_id, new.id)
     say(f"{bot} v{new.number}, a change to v{version.number}: {' '.join(new.notes.split())}")
     return Step(new.id, None)
 

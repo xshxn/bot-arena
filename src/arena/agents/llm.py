@@ -165,40 +165,46 @@ class MeteredLLM:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._client = client
-        self._store = store
+        self.store = store
         self.limit = daily_limit() if limit is None else limit
         self._sleep = sleep
 
-    def ask(self, model: str, messages: list[Message], task: str = "") -> Reply:
-        """Send a conversation and return the reply. `task` says what it's for, in the log."""
+    def ask(
+        self, model: str, messages: list[Message], task: str = "", try_id: int | None = None
+    ) -> Reply:
+        """Send a conversation and return the reply. `task` says what it's for, in the log, and
+        `try_id` which try of a trace it belongs to."""
         for attempt in range(ATTEMPTS):
             try:
-                return self._ask_once(model, messages, task)
+                return self._ask_once(model, messages, task, try_id)
             except LLMError as error:
                 if not error.retry or attempt == ATTEMPTS - 1:
                     raise
                 self._sleep(RETRY_SECONDS * 2**attempt)
         raise AssertionError("unreachable")
 
-    def _ask_once(self, model: str, messages: list[Message], task: str) -> Reply:
-        spent = self._store.spent_today()
+    def _ask_once(
+        self, model: str, messages: list[Message], task: str, try_id: int | None
+    ) -> Reply:
+        spent = self.store.spent_today()
         if spent >= self.limit:
             raise BudgetError(f"${spent:.2f} spent today, and the limit is ${self.limit:.2f}")
         # Logged before it's sent: if we crash halfway, the request still counts.
-        call_id = self._store.start_call(model, task)
+        call_id = self.store.start_call(model, task, messages, try_id)
         started = time.monotonic()
         try:
             reply = self._client.complete(model, messages)
         except LLMError as error:
             seconds = time.monotonic() - started
             cost = None if error.charged else 0.0
-            self._store.finish_call(call_id, seconds, cost=cost, error=str(error))
+            self.store.finish_call(call_id, seconds, cost=cost, error=str(error))
             raise
-        self._store.finish_call(
+        self.store.finish_call(
             call_id,
             time.monotonic() - started,
             cost=reply.cost,
             input_tokens=reply.input_tokens,
             output_tokens=reply.output_tokens,
+            reply=reply.text,
         )
         return reply

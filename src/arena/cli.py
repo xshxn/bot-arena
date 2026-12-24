@@ -9,6 +9,7 @@ arena leaderboard
 arena ask gpt-6-luna "Say hi"
 arena write gpt-6-luna --count 3
 arena show gpt-6-luna-1
+arena trace gpt-6-luna-1@2
 arena study gpt-6-luna-1
 arena revise gpt-6-luna-1
 arena judge gpt-6-luna-1@2
@@ -35,7 +36,7 @@ from arena.runner.errors import SandboxError
 from arena.runner.sandbox import SandboxedBot
 from arena.tournament.gate import judge_version, other_bots
 from arena.tournament.season import run_season, standings
-from arena.tournament.store import BotVersion, Store
+from arena.tournament.store import BotVersion, CallRecord, Store, Trace
 
 if TYPE_CHECKING:
     from arena.agents import writer
@@ -195,7 +196,10 @@ def cmd_write(args: argparse.Namespace) -> int:
                 failures += 1
                 print(f"  not saved: no try passed ({cost})")
                 continue
-            store.add_version(name, result.bot.code, author=args.model, notes=result.bot.notes)
+            bot = store.add_version(
+                name, result.bot.code, author=args.model, notes=result.bot.notes
+            )
+            store.finish_trace(result.trace_id, bot.id)
             print(f"  saved ({cost}). {_safe_to_print(result.bot.notes)}")
         print(f"today: ${store.spent_today():.6f} of ${ai.limit:.2f}")
     return 1 if failures else 0
@@ -212,6 +216,91 @@ def cmd_show(args: argparse.Namespace) -> int:
         print(f"# {line}")
     print(f"\n{_safe_to_print(version.code)}")
     return 0
+
+
+def cmd_trace(args: argparse.Namespace) -> int:
+    name, at, number = args.bot.partition("@")
+    with Store(args.db) as store:
+        traces = store.traces(name)
+        if not traces:
+            raise ValueError(
+                f"there are no traces of {name!r} (bots from before traces were added have none)"
+            )
+        if args.id is not None:
+            chosen = [trace for trace in traces if trace.id == args.id]
+            missing = f"{name} has no trace {args.id}"
+        elif at:
+            version = find_bot(store, args.bot)
+            chosen = [trace for trace in traces if trace.version_id == version.id]
+            missing = f"there is no trace of how {name} v{number} was made"
+        else:
+            for trace in traces:
+                print(_trace_line(store, trace))
+            print(f"\nmore about one of them: arena trace {name} --id {traces[-1].id}")
+            return 0
+        if not chosen:
+            raise ValueError(missing)
+        _print_trace(store, chosen[-1], args.full)
+    return 0
+
+
+def _trace_line(store: Store, trace: Trace) -> str:
+    """For example: trace 7: v2 -> v3, rejected (2 tries, $0.002345)."""
+    change = "new bot" if trace.parent_id is None else f"v{store.version(trace.parent_id).number}"
+    if trace.version_id is None:
+        gave_up = trace.tries and all(t.passed is False for t in trace.tries)
+        result = "no try gave a working bot" if gave_up else "stopped before it was finished"
+    else:
+        version = store.version(trace.version_id)
+        verdict = store.verdicts(version.bot).get(version.id)
+        change += f" -> v{version.number}"
+        if verdict:
+            result = "kept" if verdict.accepted else "rejected"
+        else:
+            result = "saved" if trace.parent_id is None else "not judged yet"
+    count = f"{len(trace.tries)} {'try' if len(trace.tries) == 1 else 'tries'}"
+    cost = _total_cost([call for t in trace.tries for call in t.calls])
+    return f"trace {trace.id}: {change}, {result} ({count}, {cost})"
+
+
+def _total_cost(calls: list[CallRecord]) -> str:
+    known = sum(call.cost for call in calls if call.cost is not None)
+    unknown = sum(call.cost is None for call in calls)
+    return f"${known:.6f}" + (f" + {unknown} of unknown cost" if unknown else "")
+
+
+def _print_trace(store: Store, trace: Trace, full: bool) -> None:
+    print(f"{trace.bot}, {_trace_line(store, trace)}, started {trace.started_at} UTC")
+    for attempt in trace.tries:
+        print(f"\n=== try {attempt.number} ===")
+        for call in attempt.calls:
+            if call.status == "ok":
+                print(
+                    f"{call.model}: {call.input_tokens} tokens in, {call.output_tokens} out, "
+                    f"{_cost(call.cost)}, {call.seconds:.1f}s"
+                )
+            else:
+                reason = _safe_to_print(call.error or "no answer before the program stopped")
+                print(f"{call.model}: request {call.status}: {reason} ({_cost(call.cost)})")
+        if full and attempt.calls:
+            messages, reply = store.conversation(attempt.calls[-1].id)
+            # Later tries repeat the whole conversation, so only show what was new.
+            for message in messages if attempt.number == 1 else messages[-1:]:
+                print(f"\n--- {message['role']} ---\n{_safe_to_print(message['content'])}")
+            print(f"\n--- reply ---\n{_safe_to_print(reply or '(none)')}\n")
+        if attempt.passed is None:
+            print("not tested")
+        else:
+            print("passed" if attempt.passed else f"refused: {_safe_to_print(attempt.problem)}")
+    if trace.version_id is not None:
+        version = store.version(trace.version_id)
+        verdict = store.verdicts(version.bot).get(version.id)
+        print(f"\n=== v{version.number} ===\n{_safe_to_print(version.notes)}")
+        if verdict:
+            print(f"\n{'KEPT' if verdict.accepted else 'REJECTED'}: it {verdict.reason}")
+        print(f"\nits code: arena show {version.bot}@{version.number}")
+    if not full:
+        print("the prompts and replies: add --full")
 
 
 def cmd_revise(args: argparse.Namespace) -> int:
@@ -239,6 +328,7 @@ def cmd_revise(args: argparse.Namespace) -> int:
         new = store.add_version(
             version.bot, result.bot.code, version.author, version.id, result.bot.notes
         )
+        store.finish_trace(result.trace_id, new.id)
         print(f"  saved as v{new.number} ({_cost(result.cost)})\n{_safe_to_print(new.notes)}")
         return _judge(store, version, new, season)
 
@@ -403,6 +493,12 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("bot", help="its name, for example gpt-6-luna-1")
     c.set_defaults(func=cmd_show)
 
+    x = sub.add_parser("trace", help="show how a model wrote or changed a bot, step by step")
+    x.add_argument("bot", help="gpt-6-luna-1 lists every change; gpt-6-luna-1@2 explains one")
+    x.add_argument("--id", type=int, help="explain this trace, even if no version came of it")
+    x.add_argument("--full", action="store_true", help="include the prompts and replies")
+    x.set_defaults(func=cmd_trace)
+
     d = sub.add_parser("study", help="explain a saved bot's losses in a season")
     d.add_argument("bot", help="its name, for example gpt-6-luna-1")
     d.add_argument("--season", type=int, help="default: the latest finished season")
@@ -425,7 +521,7 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--generations", type=int, default=10, help="default 10")
     e.set_defaults(func=cmd_evolve)
 
-    for command in (s, t, a, w, c, d, r, j, e):
+    for command in (s, t, a, w, c, x, d, r, j, e):
         command.add_argument("--db", default=DEFAULT_DB, help=f"database (default {DEFAULT_DB})")
 
     v = sub.add_parser("verify", help="re-simulate a replay and check it is genuine")
