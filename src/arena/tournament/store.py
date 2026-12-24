@@ -655,6 +655,14 @@ class Store:
                 ],
             )
 
+    def has_exam(self, old_id: int, new_id: int) -> bool:
+        return (
+            self._db.execute(
+                "SELECT 1 FROM exams WHERE old_id = ? AND new_id = ?", (old_id, new_id)
+            ).fetchone()
+            is not None
+        )
+
     # --- requests to language models --------------------------------------------------------
 
     def start_call(
