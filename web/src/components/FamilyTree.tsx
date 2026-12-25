@@ -53,7 +53,7 @@ export function FamilyTree({
             className="tree-node"
             data-state={node.state}
             aria-current={node.version === chosen ? "true" : undefined}
-            aria-label={`${botName(bot.bot)} version ${node.version}, ${WORDS[node.state]}`}
+            aria-label={`${botName(bot.bot)} v${node.version}${node.rating === null ? "" : ` ${node.rating.toFixed(0)} rating`}, ${WORDS[node.state]}`}
             style={{ left: `${node.x}%`, top: `${node.y}%`, transitionDelay: `${node.x * 11}ms` }}
             onPointerEnter={() => onPoint?.(node.version)}
             onFocus={() => onPoint?.(node.version)}
@@ -63,7 +63,7 @@ export function FamilyTree({
               onChoose(node.version);
             }}
           >
-            <span>v{node.version}</span>
+            <span>v{node.version}</span>{" "}
             {node.rating !== null && <small>{node.rating.toFixed(0)}</small>}
           </Link>
         ))}

@@ -13,9 +13,13 @@ const display = Big_Shoulders({
 });
 const body = Instrument_Sans({ subsets: ["latin"], variable: "--body" });
 
+// The picture for shared links is opengraph-image.png in this folder. Next.js adds it to every page.
 export const metadata: Metadata = {
+  metadataBase: new URL("https://botarena.eshans.me"),
   title: { default: "Bot Arena", template: "%s | Bot Arena" },
   description: "AI models write bots, the bots fight, and the models study how they lost.",
+  openGraph: { siteName: "Bot Arena", type: "website" },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = { themeColor: "#07080b", colorScheme: "dark" };

@@ -32,9 +32,11 @@ export function PaintField() {
     let walkers: Walker[] = [];
     let waves: { x: number; y: number; born: number }[] = [];
     let visible = true;
+    let ready = false;
     let frame = 0;
     let lastTick = 0;
     let lastDraw = 0;
+    let shown = ""; // the score on the page; changing it costs a layout, so only when it changed
 
     const paint = (x: number, y: number, who: 0 | 1) => {
       if (x < 0 || y < 0 || x >= columns || y >= rows) return;
@@ -117,7 +119,8 @@ export function PaintField() {
         ctx.fill();
       }
       const box = scoreRef.current;
-      if (box) {
+      if (box && shown !== score.join()) {
+        shown = score.join();
         const [blue, orange] = box.querySelectorAll("b");
         blue.textContent = String(score[0]);
         orange.textContent = String(score[1]);
@@ -145,7 +148,7 @@ export function PaintField() {
       draw(now);
     };
     const wake = () => {
-      if (!frame && visible && !document.hidden) frame = requestAnimationFrame(loop);
+      if (ready && !frame && visible && !document.hidden) frame = requestAnimationFrame(loop);
     };
 
     let last: [number, number] | null = null;
@@ -170,8 +173,15 @@ export function PaintField() {
       last = null;
     };
 
+    // One picture at once. The movement waits until the page is ready, which helps slow phones.
     setUp();
-    wake();
+    draw(performance.now());
+    const start = () => {
+      ready = true;
+      wake();
+    };
+    const idle = "requestIdleCallback" in window;
+    const waiting = idle ? requestIdleCallback(start, { timeout: 1500 }) : window.setTimeout(start, 300);
     const area = canvas.parentElement ?? canvas;
     let width = canvas.clientWidth;
     const resized = new ResizeObserver(() => {
@@ -193,6 +203,8 @@ export function PaintField() {
     area.addEventListener("pointerleave", leave);
     return () => {
       cancelAnimationFrame(frame);
+      if (idle) cancelIdleCallback(waiting);
+      else clearTimeout(waiting);
       resized.disconnect();
       watcher.disconnect();
       document.removeEventListener("visibilitychange", wake);

@@ -186,4 +186,10 @@ something doesn't work. To do the same by hand, run `npx cf auth login` once and
 `npm run deploy`, both in `server/`.
 
 The three secrets (`OPENCODE_API_KEY`, `TURNSTILE_SECRET`, `COOKIE_KEY`) are stored at Cloudflare
-and stay there between versions. Setting `DAILY_BUDGET` to 0 switches new bots off.
+and stay there between versions. Three commands in `server/` look after the live site:
+
+```bash
+npm run status    # bots, money and broken-off answers of the last seven days
+npm run bots:off  # no new bots from this second on; matches still work
+npm run bots:on
+```

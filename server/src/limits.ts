@@ -26,12 +26,16 @@ export async function botsLeft(db: D1Database, visitor: string): Promise<number>
   return Math.max(0, BOTS_PER_VISITOR - (row?.used ?? 0));
 }
 
+/** Whether a new request to a model would be let through: not paused, and enough money left today. */
 export async function hasBudget(db: D1Database, day: string, limit: number): Promise<boolean> {
   const row = await db
-    .prepare("SELECT coalesce(sum(dollars), 0) AS spent FROM requests WHERE day = ?1")
+    .prepare(
+      `SELECT coalesce(sum(dollars), 0) AS spent, EXISTS (SELECT 1 FROM pause) AS paused
+       FROM requests WHERE day = ?1`,
+    )
     .bind(day)
-    .first<{ spent: number }>();
-  return (row?.spent ?? 0) + RESERVED <= limit;
+    .first<{ spent: number; paused: number }>();
+  return !row?.paused && (row?.spent ?? 0) + RESERVED <= limit;
 }
 
 export type NewBot = { id: string; visitor: string; network: string; day: string; model: string };
@@ -109,7 +113,8 @@ export async function claimRepair(
   return row && { model: row.model, left: IMPROVEMENTS_PER_BOT - row.improvements };
 }
 
-/** Set money aside for one request. Returns its number, or null if today's budget is used up. */
+/** Set money aside for one request. Returns its number, or null if today's budget is used up or
+ *  new bots are paused. */
 export async function reserve(
   db: D1Database,
   bot: string,
@@ -121,6 +126,7 @@ export async function reserve(
       `INSERT INTO requests (bot, day, dollars)
        SELECT ?1, ?2, ?3
        WHERE (SELECT coalesce(sum(dollars), 0) FROM requests WHERE day = ?2) + ?3 <= ?4
+         AND NOT EXISTS (SELECT 1 FROM pause)
        RETURNING id`,
     )
     .bind(bot, day, RESERVED, limit)

@@ -157,7 +157,7 @@ export function Builder({
           </button>
           <p role="status">
             {me === "asking" && "One moment"}
-            {closed && (me === "offline" ? "New bots can't be made here right now, but you can still play matches below." : "Today's budget for new bots is used up. Come back tomorrow, or play matches below.")}
+            {closed && (me === "offline" ? "New bots can't be made here right now, but you can still play matches below." : "No new bots can be made right now. Come back tomorrow, or play matches below.")}
             {!closed && used && "You have used all of your bots. You can still let them fight."}
             {ready && !closed && !used && `${me.left} of ${me.limit} bots left`}
           </p>
