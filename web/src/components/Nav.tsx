@@ -44,7 +44,7 @@ export function Nav() {
         </Link>
         <nav aria-label="Main">
           {LINKS.map(([href, label]) => (
-            <Link key={href} href={href} aria-current={path === href ? "page" : undefined}>
+            <Link key={href} href={href} aria-current={path.startsWith(href) ? "page" : undefined}>
               {label}
             </Link>
           ))}
