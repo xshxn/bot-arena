@@ -178,13 +178,12 @@ npm run dev  # http://localhost:3113
 ```
 
 It runs on Cloudflare's free plan: one Worker, a D1 database and Turnstile, all described in
-[cloudflare.config.ts](server/cloudflare.config.ts). To put a new version online:
+[cloudflare.config.ts](server/cloudflare.config.ts).
 
-```bash
-cd server
-npx cf auth login  # once
-npm run deploy
-```
+Every merge into `main` goes online by itself, once all tests have passed. Then
+[release.sh](scripts/release.sh) checks the live site and goes back to the version before if
+something doesn't work. To do the same by hand, run `npx cf auth login` once and then
+`npm run deploy`, both in `server/`.
 
 The three secrets (`OPENCODE_API_KEY`, `TURNSTILE_SECRET`, `COOKIE_KEY`) are stored at Cloudflare
 and stay there between versions. Setting `DAILY_BUDGET` to 0 switches new bots off.
