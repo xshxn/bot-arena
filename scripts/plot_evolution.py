@@ -1,4 +1,4 @@
-"""Draw how the bots' ratings changed during the latest evolution run, as an SVG for the README.
+"""Draw how the bots' ratings changed during the latest evolution run, for docs/RESULTS.md.
 
 First rate every version that was kept in one season, so they are all on the same scale:
 

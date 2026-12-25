@@ -1,4 +1,4 @@
-"""Turn the finished experiments into numbers and charts for the README.
+"""Turn the finished experiments into numbers and charts for docs/RESULTS.md.
 
     uv run python scripts/plot_experiments.py data/experiments docs/experiments
 
