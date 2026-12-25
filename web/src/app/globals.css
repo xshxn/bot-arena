@@ -2773,6 +2773,23 @@ kbd:not(:first-child) {
   background: var(--dim);
 }
 
+.lost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem 1.2rem;
+  margin: 1.2rem 0;
+  padding: 0.9rem 1rem;
+  border-left: 4px solid var(--energy);
+  background: var(--raised);
+}
+
+.lost p {
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+
 .improve {
   padding-top: clamp(4rem, 12vh, 8rem);
 }

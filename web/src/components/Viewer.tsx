@@ -21,9 +21,10 @@ type Props = {
   next?: ReplayInfo;
   live?: { match: Match; names: [string, string] }; // played just now, so there is nothing to load
   children?: React.ReactNode; // more buttons
+  notice?: React.ReactNode; // right under the controls, where it can't be missed
 };
 
-export function Viewer({ info, next, live: played, children }: Props) {
+export function Viewer({ info, next, live: played, children, notice }: Props) {
   const [match, setMatch] = useState<Match | null>(null);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -378,6 +379,8 @@ export function Viewer({ info, next, live: played, children }: Props) {
             ))}
           </div>
         </div>
+
+        {notice}
 
         {story.length > 0 && (
           <ol className="moments" aria-label="Key moments">
