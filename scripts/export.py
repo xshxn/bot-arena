@@ -6,7 +6,7 @@ The website has no server and no database: these files are all it ever reads. Th
 host and impossible to break in to. Run this again after a season to update it.
 
     site.json           the numbers on the front page
-    leaderboard.json    the latest season, best first
+    leaderboard.json    the latest season, best first, with everyone's results against each other
     bots.json           every bot that a model wrote, with all its versions, but without the code
     code/<bot>.json     the code of those versions, only loaded when somebody opens one
     replays.json        which matches can be watched, and why each one is worth it
@@ -16,12 +16,14 @@ host and impossible to break in to. Run this again after a season to update it.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from arena.tournament.gate import wins_needed
 from arena.tournament.season import Standing, standings
 from arena.tournament.store import BotVersion, MatchRecord, Store
 
@@ -76,6 +78,23 @@ def split_notes(notes: str) -> dict[str, str]:
     return {"hypothesis": found[1], "change": found[2] or ""}
 
 
+def describe(code: str) -> str:
+    """The first sentence of a bot's own description, or nothing if it has none."""
+    text = " ".join((ast.get_docstring(ast.parse(code)) or "").split())
+    return re.split(r"(?<=\.)\s", text)[0]
+
+
+def head_to_head(matches: list[MatchRecord], ids: list[int]) -> dict[int, list[list[int] | None]]:
+    """For each version its [wins, draws, losses] against every other one, in the order of `ids`.
+    None where two never met, so also against itself."""
+    results: dict[tuple[int, int], list[int]] = {}
+    for match in matches:
+        for side, version in enumerate(match.versions):
+            record = results.setdefault((version, match.versions[1 - side]), [0, 0, 0])
+            record[1 if match.winner is None else 0 if match.winner == side else 2] += 1
+    return {version: [results.get((version, other)) for other in ids] for version in ids}
+
+
 def bot_history(store: Store, bot: str) -> dict[str, Any]:
     versions = store.versions(bot)
     verdicts = store.verdicts(bot)
@@ -88,7 +107,9 @@ def bot_history(store: Store, bot: str) -> dict[str, Any]:
             "version": version.number,
             "parent": numbers.get(version.parent_id),
             **split_notes(version.notes),
-            "verdict": verdict._asdict() if verdict else None,
+            "verdict": {**verdict._asdict(), "needed": wins_needed(verdict.wins + verdict.losses)}
+            if verdict
+            else None,
         }
 
     return {
@@ -165,6 +186,7 @@ def export(store: Store, out: Path) -> None:
     def player(version: BotVersion) -> dict[str, Any]:
         return {"bot": version.bot, "version": version.number, "author": version.author}
 
+    against = head_to_head(store.matches(season), [s.version.id for s in table])
     save(
         "leaderboard.json",
         [
@@ -176,6 +198,8 @@ def export(store: Store, out: Path) -> None:
                 "wins": s.wins,
                 "draws": s.draws,
                 "losses": s.losses,
+                "about": describe(s.version.code) if s.version.author == "human" else "",
+                "against": against[s.version.id],
             }
             for s in table
         ],
