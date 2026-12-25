@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 390" role="img" aria-label="Both models improved their bots about equally, but Luna's rewrites cost less" font-family="system-ui, sans-serif" fill="#1f2933">
+<rect width="760" height="390" fill="#ffffff"/>
+<text x="16.0" y="26.0" font-size="16" font-weight="600">Both models improved their bots about equally, but Luna's rewrites cost less</text>
+<text x="16.0" y="46.0" font-size="12" fill="#5f6c7b">Extra exam games won. Each dot is one bot in one run</text>
+<path d="M60 330.0H540" stroke="#e3e7eb"/>
+<text x="52.0" y="334.0" font-size="11" fill="#5f6c7b" text-anchor="end">0</text>
+<path d="M60 266.5H540" stroke="#e3e7eb"/>
+<text x="52.0" y="270.5" font-size="11" fill="#5f6c7b" text-anchor="end">20</text>
+<path d="M60 203.0H540" stroke="#e3e7eb"/>
+<text x="52.0" y="207.0" font-size="11" fill="#5f6c7b" text-anchor="end">40</text>
+<path d="M60 139.5H540" stroke="#e3e7eb"/>
+<text x="52.0" y="143.5" font-size="11" fill="#5f6c7b" text-anchor="end">60</text>
+<path d="M60 76.0H540" stroke="#e3e7eb"/>
+<text x="52.0" y="80.0" font-size="11" fill="#5f6c7b" text-anchor="end">80</text>
+<text x="60.0" y="348.0" font-size="11" fill="#5f6c7b" text-anchor="middle">0¢</text>
+<text x="193.6" y="348.0" font-size="11" fill="#5f6c7b" text-anchor="middle">0.5¢</text>
+<text x="327.3" y="348.0" font-size="11" fill="#5f6c7b" text-anchor="middle">1¢</text>
+<text x="460.9" y="348.0" font-size="11" fill="#5f6c7b" text-anchor="middle">1.5¢</text>
+<text x="300.0" y="368.0" font-size="12" fill="#5f6c7b" text-anchor="middle">cost of 5 generations</text>
+<path d="M324.8 211.8h28m-14 -14v28" stroke="#c2571a" stroke-width="3"/>
+<circle cx="574" cy="96" r="5" fill="#c2571a"/>
+<text x="586.0" y="100.0" font-size="13" font-weight="600">Claude Haiku 5.5</text>
+<text x="586.0" y="118.0" font-size="12" fill="#5f6c7b">+37 games for 1.04¢</text>
+<text x="586.0" y="136.0" font-size="12" fill="#5f6c7b">on average</text>
+<path d="M231.2 220.6h28m-14 -14v28" stroke="#1d5fa8" stroke-width="3"/>
+<circle cx="574" cy="180" r="5" fill="#1d5fa8"/>
+<text x="586.0" y="184.0" font-size="13" font-weight="600">GPT 6 Luna</text>
+<text x="586.0" y="202.0" font-size="12" fill="#5f6c7b">+34 games for 0.69¢</text>
+<text x="586.0" y="220.0" font-size="12" fill="#5f6c7b">on average</text>
+<circle cx="304.8" cy="244.3" r="5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="293.8" cy="107.8" r="5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="504.4" cy="288.7" r="5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="215.8" cy="180.8" r="5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="300.9" cy="183.9" r="5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="253.4" cy="272.9" r="5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="321.0" cy="276.0" r="5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="349.8" cy="110.9" r="5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="362.2" cy="209.3" r="5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="175.4" cy="209.3" r="5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="275.6" cy="168.1" r="5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="248.7" cy="215.7" r="5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="366.2" cy="257.0" r="5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="347.1" cy="330.0" r="5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="199.9" cy="82.3" r="5" fill="#c2571a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="239.9" cy="326.8" r="5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="246.8" cy="120.4" r="5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<circle cx="250.4" cy="307.8" r="5" fill="#1d5fa8" stroke="#ffffff" stroke-width="2"/>
+<path d="M568 264h12m-6 -6v12" stroke="#1f2933" stroke-width="2"/>
+<text x="586.0" y="268.0" font-size="12" fill="#5f6c7b">average</text>
+</svg>

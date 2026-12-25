@@ -20,6 +20,7 @@ How untrusted bots are contained: [docs/SANDBOX.md](docs/SANDBOX.md).
 - [x] Tournaments — matches run in parallel, every result and replay is saved, bots get skill ratings
 - [x] LLM agents that write a bot, test it in the sandbox and fix their own mistakes
 - [x] LLM agents that study their losses and improve their bots
+- [x] Controlled experiments on what makes them improve, judged by opponents they never met
 
 ### Bots that improve themselves
 
@@ -46,6 +47,42 @@ So self-improvement worked for the two bots that started out weakest. The other 
 without getting better against these four: small losses against other bots can slip through the
 test and add up. No version caught up with `collector_bot`. With two bots per model, this doesn't
 show that one model is better at improving than the other.
+
+### What makes them improve?
+
+The same six bots, three from each model, went through five generations three times. Only one
+thing changed between the runs:
+
+- **A: control.** The loop described above.
+- **B: stricter test.** A new version must also be clearly better against bots that never change.
+- **C: no loss reports.** The model sees only its results and scores, not why it lost.
+
+Three hand-written bots were held out: the evolving bots never met them. At the end, the first and
+last version of each bot played 120 games against them on the same maps.
+
+![Exam games won by each bot before and after each run](docs/experiments/exam.svg)
+
+- **Self-improvement generalizes.** In A and B, all six bots got clearly stronger against opponents
+  they had never met. In C, four of six did.
+- **The stricter test made no clear difference.** B won 28 more exam games than A out of 720, but
+  only three of six bots did better (p = 0.50).
+- **Whether loss reports help is still open.** Without them, 7 of 28 rewrites were kept instead of
+  13, and the bots won 46 fewer exam games. But two of the six did better without reports, so this
+  could easily be luck (p = 0.78).
+
+The comparisons between runs count each bot as one observation, however many games it played. Six
+bots can only show large effects, so "no clear difference" doesn't mean "no difference".
+
+![Which rewrites were kept in each generation](docs/experiments/rewrites.svg)
+
+![Exam games gained by each bot against the cost of its rewrites](docs/experiments/cost.svg)
+
+- **Luna was cheaper for a similar gain:** 34 more exam games per bot for 0.69 cents, against 37
+  for 1.04 cents with Haiku. All three runs together cost $0.16.
+- **The code almost always worked.** Only 3 of the 87 replies failed: one had no complete code
+  block, and two were bots that played worse than random. None crashed or timed out.
+
+All numbers are in [results.json](docs/experiments/results.json).
 
 ### Bots written by LLMs
 
@@ -106,6 +143,10 @@ uv run --env-file .env arena evolve gpt-6-luna-1 claude-haiku-5-5-1 --generation
     --hold-out collector_bot spreader_bot
 uv run arena exam  # did they get stronger against the bots that were held out?
 uv run arena season bots/*.py gpt-6-luna-1
+
+# Repeat the experiments. Takes about 8 hours; START.db needs a season with all these bots.
+uv run --env-file .env python scripts/experiments.py START.db data/experiments
+uv run python scripts/plot_experiments.py data/experiments docs/experiments
 
 uv run pytest
 ```

@@ -655,6 +655,15 @@ class Store:
                 ],
             )
 
+    def exam(self, old_id: int, new_id: int) -> dict[int, tuple[int, int, int, int, int]]:
+        """By opponent: games, old wins, new wins, better and worse, as in an ExamResult."""
+        rows = self._db.execute(
+            """SELECT opponent, games, old_wins, new_wins, better, worse FROM exams
+               WHERE old_id = ? AND new_id = ?""",
+            (old_id, new_id),
+        )
+        return {opponent: tuple(numbers) for opponent, *numbers in rows}
+
     def has_exam(self, old_id: int, new_id: int) -> bool:
         return (
             self._db.execute(
