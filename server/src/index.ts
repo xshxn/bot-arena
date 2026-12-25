@@ -3,6 +3,7 @@
  *    GET  /api/me             how many bots this visitor has left
  *    POST /api/bots           have a new bot written; the answer arrives while the model writes
  *    POST /api/bots/<id>/fix  tell the model what was wrong with it and let it try again
+ *    POST /api/bots/<id>/improve  show the model a match it lost and have it write a better one
  *
  *  Its real job is saying no: the key for the models costs money, and this address is public.
  *  Bots are never run here. That happens in the visitor's own browser. */
@@ -11,13 +12,25 @@ import {
   botsLeft,
   claimBot,
   claimFix,
+  claimImprovement,
+  claimRepair,
   hasBudget,
   reserve,
   returnBot,
+  returnImprovement,
   settle,
   today,
 } from "./limits.ts";
-import { askModel, firstMessages, fixMessages, type Message, MODELS, watchPrice } from "./model.ts";
+import {
+  askModel,
+  firstMessages,
+  fixMessages,
+  improveMessages,
+  type Message,
+  MODELS,
+  repairMessages,
+  watchPrice,
+} from "./model.ts";
 import { isPerson } from "./turnstile.ts";
 import { newVisitor, readVisitor, scramble } from "./visitor.ts";
 
@@ -37,6 +50,10 @@ const MAX_BODY = 60_000; // bytes
 const MAX_IDEA = 500; // characters
 const MAX_REPLY = 40_000;
 const MAX_PROBLEM = 1_500;
+const MAX_CODE = 40_000;
+const MAX_REPORT = 5_000;
+const MAX_NOTES = 4_000;
+const MAX_HINT = 300;
 
 /** A refusal, in words for the visitor. */
 class Refusal extends Error {
@@ -56,6 +73,8 @@ export default {
       if (request.method === "POST" && pathname === "/api/bots") return await create(request, env);
       const fixing = pathname.match(/^\/api\/bots\/([0-9a-f-]{36})\/fix$/);
       if (request.method === "POST" && fixing) return await fix(request, env, fixing[1]);
+      const improving = pathname.match(/^\/api\/bots\/([0-9a-f-]{36})\/improve$/);
+      if (request.method === "POST" && improving) return await improve(request, env, improving[1]);
       throw new Refusal(404, "There is nothing here.");
     } catch (error) {
       if (error instanceof Refusal) return json({ error: error.message }, error.status);
@@ -116,6 +135,33 @@ async function fix(request: Request, env: Env, id: string): Promise<Response> {
   const model = await claimFix(env.DB, id, visitor);
   if (!model) throw new Refusal(403, "This bot can't be fixed any more.");
   return write(env, id, today(), model, fixMessages(idea, reply, problem));
+}
+
+/** With a problem, this is the second attempt at the improvement that came before. */
+async function improve(request: Request, env: Env, id: string): Promise<Response> {
+  const { visitor, body } = await open(request, env);
+  const lost = {
+    idea: field(body, "idea", MAX_IDEA),
+    code: field(body, "code", MAX_CODE),
+    notes: field(body, "notes", MAX_NOTES),
+    report: field(body, "report", MAX_REPORT),
+    hint: field(body, "hint", MAX_HINT),
+  };
+  const problem = field(body, "problem", MAX_PROBLEM);
+  const reply = field(body, "reply", MAX_REPLY) || "(no answer)";
+  if (!lost.code || !lost.report) throw new Refusal(400, "Send the bot and the match it lost.");
+
+  const claimed = await (problem ? claimRepair : claimImprovement)(env.DB, id, visitor);
+  if (!claimed) throw new Refusal(403, "This bot can't be improved any more.");
+  const messages = problem ? repairMessages(lost, reply, problem) : improveMessages(lost);
+  try {
+    const answer = await write(env, id, today(), claimed.model, messages);
+    answer.headers.set("x-left", String(claimed.left));
+    return answer;
+  } catch (error) {
+    if (!problem) await returnImprovement(env.DB, id);
+    throw error;
+  }
 }
 
 /** Send one request to a model, within the budget, and pass on the answer. */

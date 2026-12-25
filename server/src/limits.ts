@@ -6,12 +6,15 @@
 export const BOTS_PER_VISITOR = 6;
 export const BOTS_PER_NETWORK = 20; // a day; more than one visitor, because schools and offices share
 export const REQUESTS_PER_BOT = 3; // the first attempt and two fixes
+export const IMPROVEMENTS_PER_BOT = 3;
+export const REPAIRS_PER_IMPROVEMENT = 1; // when the new version doesn't work
 
 export const MAX_OUTPUT_TOKENS = 8_000;
 /** The most one request can cost, in dollars. It is set aside before sending, so the daily budget
  *  holds even if many requests run at the same time. 8,000 tokens out at $0.50 per million are
- *  $0.004. The rest covers the prompt. */
-export const RESERVED = 0.006;
+ *  $0.004. The rest covers the prompt: a visitor can send 60,000 bytes, which are at most 60,000
+ *  tokens at $0.10 per million, and we add about 2,500. */
+export const RESERVED = 0.011;
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
@@ -62,6 +65,48 @@ export async function claimFix(db: D1Database, id: string, visitor: string): Pro
     .bind(id, visitor, REQUESTS_PER_BOT)
     .first<{ model: string }>();
   return row?.model ?? null;
+}
+
+/** Use up one improvement. Null if this visitor has no such bot or no improvements left. */
+export async function claimImprovement(
+  db: D1Database,
+  id: string,
+  visitor: string,
+): Promise<{ model: string; left: number } | null> {
+  const row = await db
+    .prepare(
+      `UPDATE bots SET improvements = improvements + 1, repairs = 0
+       WHERE id = ?1 AND visitor = ?2 AND improvements < ?3 RETURNING model, improvements`,
+    )
+    .bind(id, visitor, IMPROVEMENTS_PER_BOT)
+    .first<{ model: string; improvements: number }>();
+  return row && { model: row.model, left: IMPROVEMENTS_PER_BOT - row.improvements };
+}
+
+/** Give an improvement back, when it wasn't the visitor's fault that it couldn't be written. */
+export async function returnImprovement(db: D1Database, id: string): Promise<void> {
+  // No repairs either: there is no new version to repair.
+  await db
+    .prepare("UPDATE bots SET improvements = improvements - 1, repairs = ?2 WHERE id = ?1")
+    .bind(id, REPAIRS_PER_IMPROVEMENT)
+    .run();
+}
+
+/** Use up the second attempt at the latest improvement. */
+export async function claimRepair(
+  db: D1Database,
+  id: string,
+  visitor: string,
+): Promise<{ model: string; left: number } | null> {
+  const row = await db
+    .prepare(
+      `UPDATE bots SET repairs = repairs + 1
+       WHERE id = ?1 AND visitor = ?2 AND improvements > 0 AND repairs < ?3
+       RETURNING model, improvements`,
+    )
+    .bind(id, visitor, REPAIRS_PER_IMPROVEMENT)
+    .first<{ model: string; improvements: number }>();
+  return row && { model: row.model, left: IMPROVEMENTS_PER_BOT - row.improvements };
 }
 
 /** Set money aside for one request. Returns its number, or null if today's budget is used up. */

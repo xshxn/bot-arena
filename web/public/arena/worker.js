@@ -47,7 +47,7 @@ self.onmessage = async ({ data: task }) => {
     let result;
     if (task.type === "read") result = arena.read_reply(task.reply, task.truncated);
     if (task.type === "trial") result = arena.trial(task.code, task.example, beat);
-    if (task.type === "play") result = arena.play(task.first, task.second, task.seed, beat);
+    if (task.type === "play") result = arena.play(task.first, task.second, task.seed, beat, task.explain);
     self.postMessage({ type: "done", result: JSON.parse(result) });
   } catch (error) {
     self.postMessage({ type: "failed", error: String(error) });

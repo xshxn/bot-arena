@@ -13,10 +13,12 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from statistics import fmean
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from arena.engine.state import DIRECTIONS, EMPTY, PLAYERS, GameConfig, home
-from arena.tournament.store import MatchRecord, Store
+
+if TYPE_CHECKING:  # reports are also made in the browser, where there is no database
+    from arena.tournament.store import MatchRecord, Store
 
 REPORTS = 3
 CHECKPOINTS = (30, 60, 100, 150, 200)  # the last turn is always added

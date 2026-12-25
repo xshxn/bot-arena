@@ -22,6 +22,7 @@ DATA = ROOT / "web" / "public" / "data"
 # match.py imports the sandbox, which is never started in a browser.
 MODULES = (
     "agents/checks.py",
+    "agents/study.py",
     "browser.py",
     "engine/movement.py",
     "engine/protocol.py",

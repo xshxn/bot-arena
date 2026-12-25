@@ -10,6 +10,8 @@ import { Viewer } from "./Viewer";
 
 export type Fighter = { id: string; name: string; group: string; about: string; code?: string };
 
+export type Loss = { bot: string; report: string };
+
 const SERIES = 10;
 type Live = { match: Match; info: ReplayInfo; names: [string, string]; note: string; key: number };
 
@@ -18,10 +20,14 @@ export function Fight({
   fighters,
   picks,
   onPick,
+  locked,
+  onLoss,
 }: {
   fighters: Fighter[];
   picks: [string, string];
   onPick: (picks: [string, string]) => void;
+  locked: string; // why no match can start now, or empty
+  onLoss: (loss: Loss | null) => void; // after every match: did one of the visitor's bots lose?
 }) {
   const [state, setState] = useState<"idle" | "one" | "many">("idle");
   const [live, setLive] = useState<Live | null>(null);
@@ -50,11 +56,18 @@ export function Fight({
     if (kind === "many") setTally([]);
     const names = chosen.map((fighter) => fighter.name) as [string, string];
     let swapped = false;
+    let loss: Loss | null = null;
+    const learn = ({ winner, report }: Played) => {
+      if (winner === null || !report) return;
+      const loser = chosen[swapped ? winner : 1 - winner];
+      if (loser.code) loss = { bot: loser.id, report };
+    };
     try {
       const codes = await Promise.all(chosen.map(codeOf));
       if (kind === "one") {
         const seed = crypto.getRandomValues(new Uint32Array(1))[0] >> 1;
-        const played = await play(codes[0], codes[1], seed, (_, now) => now % 10 === 0 && setTurn(now));
+        const played = await play(codes[0], codes[1], seed, (_, now) => now % 10 === 0 && setTurn(now), true);
+        learn(played);
         const note = explain(played, names);
         if (played.replay.frames.length < 2) setMessage(note);
         else setLive({ ...show(played, names), note, key: seed });
@@ -63,7 +76,9 @@ export function Fight({
         for (let game = 0; game < SERIES; game++) {
           swapped = game % 2 === 1; // both play from both sides, on the same maps
           const pair = swapped ? [codes[1], codes[0]] : codes;
-          const { winner } = await play(pair[0], pair[1], first + (game >> 1));
+          const played = await play(pair[0], pair[1], first + (game >> 1), undefined, true);
+          learn(played);
+          const { winner } = played;
           const won = winner === null ? null : ((swapped ? 1 - winner : winner) as 0 | 1);
           setTally((all) => [...all, won]);
         }
@@ -76,13 +91,15 @@ export function Fight({
         setMessage("The match couldn't be played. Your browser may be too old, or the connection broke off.");
       }
     }
+    onLoss(loss);
     setState("idle");
   };
 
   const wins = (who: 0 | 1) => tally.filter((winner) => winner === who).length;
+  const busy = state !== "idle" || locked !== "";
   return (
-    <section className="fight">
-      <h2>Fight</h2>
+    <section className="fight" id="fight">
+      <h2 tabIndex={-1}>Fight</h2>
       <div className="corners">
         {([0, 1] as const).map((who) => (
           <BotPicker
@@ -90,19 +107,19 @@ export function Fight({
             side={who}
             fighters={fighters}
             chosen={chosen[who]}
-            disabled={state !== "idle"}
+            disabled={busy}
             onPick={(id) => onPick(who === 0 ? [id, picks[1]] : [picks[0], id])}
           />
         ))}
       </div>
       <div className="fight-go">
-        <button type="button" className="call" disabled={state !== "idle"} onClick={() => start("one")}>
+        <button type="button" className="call" disabled={busy} onClick={() => start("one")}>
           {state === "one" ? (turn < 0 ? "Getting ready" : `Turn ${turn}`) : "Start the match"}
         </button>
-        <button type="button" className="call quiet" disabled={state !== "idle"} onClick={() => start("many")}>
+        <button type="button" className="call quiet" disabled={busy} onClick={() => start("many")}>
           {state === "many" ? "Playing" : `Play ${SERIES} matches`}
         </button>
-        <p>Matches run right here, in your browser. The first one takes a few seconds longer.</p>
+        <p>{locked || "Matches run right here, in your browser. The first one takes a few seconds longer."}</p>
       </div>
       {(tally.length > 0 || state === "many") && (
         <div className="tally">
@@ -126,7 +143,7 @@ export function Fight({
             Your match: <span>{live.note}</span>
           </h2>
           <Viewer key={live.key} info={live.info} live={live}>
-            <button type="button" disabled={state !== "idle"} onClick={() => start("one")}>
+            <button type="button" disabled={busy} onClick={() => start("one")}>
               Play another
             </button>
           </Viewer>

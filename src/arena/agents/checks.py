@@ -26,6 +26,11 @@ CODE_BLOCK = re.compile(r"^[ \t]*```[^\n`]*\n(.*?)^[ \t]*```[ \t]*$", re.DOTALL 
 # Some models write their private thinking into the reply. It can contain half-finished code.
 THINKING = re.compile(r"<think>.*?</think>", re.DOTALL)
 
+# "Hypothesis:" or "Change:" at the start of a line, also as a heading or in bold.
+SECTION = re.compile(
+    r"^[ \t#>*_-]*(hypothesis|change)[*_ \t]*(?::[*_ \t]*|$)", re.IGNORECASE | re.MULTILINE
+)
+
 
 class DraftError(Exception):
     """The reply doesn't contain a usable bot. The message says why, in words for the model."""
@@ -46,6 +51,15 @@ def split_reply(reply: str, truncated: bool) -> tuple[str, str]:
         raise DraftError("your reply has no complete ```python code block")
     # Told to write one block, some models still add small ones. The bot is the longest.
     return text[: blocks[0].start()], max((block[1] for block in blocks), key=len)
+
+
+def split_sections(text: str) -> dict[str, str]:
+    """What a model wrote under "Hypothesis:" and "Change:", as far as they are there."""
+    _, *found = SECTION.split(text)  # then name, text, name, text...
+    sections: dict[str, str] = {}
+    for name, content in zip(found[::2], found[1::2], strict=True):
+        sections.setdefault(name.lower(), content.strip())
+    return sections
 
 
 def check_code(code: str) -> str:

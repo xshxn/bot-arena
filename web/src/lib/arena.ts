@@ -9,16 +9,19 @@ export type Played = {
   forfeits: number[];
   errors: [number, number];
   last_error: [string | null, string | null];
+  report: string | null; // why the loser lost, in words for a model
   replay: { width: number; height: number; frames: Frame[] };
 };
-export type Read = { strategy: string; code: string; problem?: undefined } | { problem: string; code?: undefined };
+export type Read =
+  | { strategy: string; hypothesis: string; change: string; code: string; problem?: undefined }
+  | { problem: string; code?: undefined };
 export type Trial = { problem: string | null; wins: number };
 
 type Beat = (player: number, turn: number) => void;
 type Task =
   | { type: "read"; reply: string; truncated: boolean }
   | { type: "trial"; code: string; example: string }
-  | { type: "play"; first: string; second: string; seed: number };
+  | { type: "play"; first: string; second: string; seed: number; explain: boolean };
 
 /** A bot thought for so long that its thread had to be stopped. */
 export class Stuck extends Error {
@@ -101,5 +104,28 @@ export async function tryOut(code: string, example: string, onBeat: Beat): Promi
   }
 }
 
-export const play = (first: string, second: string, seed: number, onBeat?: Beat) =>
-  inLine<Played>({ type: "play", first, second, seed }, onBeat);
+export const play = (first: string, second: string, seed: number, onBeat?: Beat, explain = false) =>
+  inLine<Played>({ type: "play", first, second, seed, explain }, onBeat);
+
+/** Two versions of a bot play each other, on every map from both sides. */
+export async function compare(
+  before: string,
+  after: string,
+  games: number,
+  onGame: (winner: "new" | "old" | null, played: number) => void,
+): Promise<void> {
+  const first = crypto.getRandomValues(new Uint32Array(1))[0] >> 2;
+  for (let game = 0; game < games; game++) {
+    const side = game % 2; // where the new version plays
+    const codes = side === 0 ? [after, before] : [before, after];
+    let winner: number | null;
+    try {
+      winner = (await play(codes[0], codes[1], first + (game >> 1))).winner;
+    } catch (error) {
+      // Getting stuck loses the match, as it would in the arena.
+      if (!(error instanceof Stuck) || error.player === null) throw error;
+      winner = 1 - error.player;
+    }
+    onGame(winner === null ? null : winner === side ? "new" : "old", game + 1);
+  }
+}

@@ -10,8 +10,14 @@ export type MyBot = {
   strategy: string;
   code: string;
   works: boolean; // it passed the test against the example bot
+  // Bots from before they could be improved have none of these.
+  version?: number; // 1 if missing
+  change?: string; // what the latest version does differently
+  notes?: string[]; // one for every version after the first, for the model
+  left?: number; // improvements; the server keeps the real count
 };
 
+export const IMPROVEMENTS = 3; // for each bot; the server enforces it
 const SHELF = "bot-arena-bots";
 
 export function loadBots(): MyBot[] {
@@ -41,7 +47,7 @@ export async function askMe(): Promise<Me> {
   return answer.json();
 }
 
-export type Reply = { bot: string; text: string; truncated: boolean };
+export type Reply = { bot: string; text: string; truncated: boolean; left: number | null };
 
 export async function writeBot(path: string, body: Record<string, string>, onText: (text: string) => void): Promise<Reply> {
   const answer = await fetch(path, {
@@ -53,7 +59,12 @@ export async function writeBot(path: string, body: Record<string, string>, onTex
     const why = await answer.json().catch(() => null);
     throw new Error(why?.error ?? "The server didn't answer. Try again in a moment.");
   }
-  return { bot: answer.headers.get("x-bot") ?? "", ...(await readStream(answer.body, onText)) };
+  const left = answer.headers.get("x-left");
+  return {
+    bot: answer.headers.get("x-bot") ?? "",
+    left: left === null ? null : Number(left),
+    ...(await readStream(answer.body, onText)),
+  };
 }
 
 /** Puts together an answer that arrives piece by piece: lines that start with "data: ". A piece can
