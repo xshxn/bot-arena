@@ -70,7 +70,7 @@ def test_everything_the_website_needs(script, match, tmp_path):
         v1 = store.add_version("m-1", "old code", author="m", notes="I paint.")
         v2 = store.add_version("m-1", "new code", "m", v1.id, "Hypothesis: a. Change: b.")
         store.save_verdict(v2.id, Verdict(True, "won 60", 60, 40, 0, 5, 1))
-        human = store.add_version("greedy_bot", "x")
+        human = store.add_version("greedy_bot", '"""Takes the best cell. Simple."""')
         store.record_match(1, (v2.id, v1.id), match)
         store.record_match(1, (v2.id, human.id), match)
         store.save_ratings(
@@ -83,10 +83,17 @@ def test_everything_the_website_needs(script, match, tmp_path):
         return json.loads((tmp_path / "out" / name).read_text())
 
     assert [row["score"] for row in read("leaderboard.json")] == [27.0, 22.0, 17.0]
+    top, middle, last = read("leaderboard.json")
+    assert (top["about"], middle["about"]) == ("", "Takes the best cell.")
+    # Player 0 won both matches; the other two never met.
+    assert top["against"] == [None, [1, 0, 0], [1, 0, 0]]
+    assert middle["against"] == [[0, 0, 1], None, None]
+    assert last["against"] == [[0, 0, 1], None, None]
     (bot,) = read("bots.json")  # humans have no family tree
     assert (bot["bot"], bot["current"]) == ("m-1", 2)
     assert [(v["version"], v["parent"]) for v in bot["versions"]] == [(1, None), (2, 1)]
     assert bot["versions"][1]["verdict"]["accepted"] is True
+    assert bot["versions"][1]["verdict"]["needed"] == 59
     assert read("code/m-1.json") == {"1": "old code", "2": "new code"}
     replays = read("replays.json")
     assert "evolution" in {r["kind"] for r in replays}

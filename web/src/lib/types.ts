@@ -18,6 +18,9 @@ export type Standing = Player & {
   wins: number;
   draws: number;
   losses: number;
+  about: string; // only for bots written by hand
+  /** [wins, draws, losses] against every bot in the table, in its order. null: they never met. */
+  against: ([number, number, number] | null)[];
 };
 
 export type Verdict = {
@@ -28,6 +31,7 @@ export type Verdict = {
   draws: number;
   better: number;
   worse: number;
+  needed: number; // wins it takes to rule out luck
 };
 
 export type BotVersion = {

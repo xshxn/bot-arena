@@ -1,28 +1,6 @@
-"use client";
-
-import { useEffect, useRef, useState } from "react";
 import { sentence } from "@/lib/names";
 import type { BotVersion } from "@/lib/types";
-
-/** The 100 games between a new version and the old one, as squares that fill up when seen. */
-function Duel({ wins, losses }: { wins: number; losses: number }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    if (!box.current) return;
-    const watcher = new IntersectionObserver(([entry]) => entry.isIntersecting && setSeen(true), { threshold: 0.4 });
-    watcher.observe(box.current);
-    return () => watcher.disconnect();
-  }, []);
-  const total = wins + losses;
-  return (
-    <div className="duel" ref={box} data-seen={seen} role="img" aria-label={`${wins} wins and ${losses} losses`}>
-      {Array.from({ length: total }, (_, i) => (
-        <i key={i} data-won={i < wins} style={{ transitionDelay: `${i * 12}ms` }} />
-      ))}
-    </div>
-  );
-}
+import { Duel } from "./Duel";
 
 /** What happens to a bot in one generation, with a real example. The cards stack while scrolling. */
 export function Loop({ version, bot }: { version: BotVersion; bot: string }) {
