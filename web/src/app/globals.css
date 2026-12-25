@@ -662,8 +662,7 @@ cite {
   display: grid;
   gap: 0.55rem;
   width: 100%;
-  padding: 0;
-  text-align: left;
+  text-decoration: none;
 }
 
 .match-card canvas {
@@ -796,6 +795,400 @@ cite {
 
 .runs p {
   color: var(--dim);
+}
+
+/* --- watching one match --- */
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 2.5rem;
+}
+
+.filters button,
+.speeds button,
+.follow button,
+.viewer-links button,
+.viewer-links a {
+  padding: 0.45rem 0.8rem;
+  border: 2px solid var(--line);
+  font-size: 0.95rem;
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    border-color 0.2s,
+    background 0.2s,
+    color 0.2s;
+}
+
+.filters button:hover,
+.speeds button:hover,
+.follow button:hover,
+.viewer-links button:hover,
+.viewer-links a:hover {
+  border-color: var(--ink);
+}
+
+.filters button[aria-pressed="true"],
+.speeds button[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.viewer-page {
+  padding: 5.6rem var(--edge) 3rem;
+}
+
+.viewer-title {
+  margin-bottom: 0.9rem;
+  font: 400 1rem/1.4 var(--body), sans-serif;
+  letter-spacing: 0;
+}
+
+.viewer-title span {
+  color: var(--dim);
+}
+
+.viewer {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(20rem, 1fr);
+  gap: 1.4rem clamp(1.5rem, 3vw, 3.5rem);
+}
+
+/* Both names stand on one band. The border between the colors is the score. */
+.tug {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1.2rem;
+  color: var(--bg);
+  background: linear-gradient(
+    90deg,
+    var(--blue) calc(var(--share, 0.5) * 100%),
+    var(--orange) calc(var(--share, 0.5) * 100%)
+  );
+}
+
+.tug h2 {
+  font-size: clamp(1.7rem, 4.4vw, 3.6rem);
+}
+
+.tug em {
+  font-style: normal;
+}
+
+.tug div:last-child {
+  text-align: right;
+}
+
+.tug p {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.tug div:last-child p {
+  flex-direction: row-reverse;
+}
+
+.tug b {
+  font-size: 1.5rem;
+}
+
+.viewer-board {
+  position: relative;
+  width: calc(100svh - 19rem);
+  max-width: 58vw;
+  min-width: 18rem;
+  aspect-ratio: 1;
+}
+
+.viewer-board canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+}
+
+.viewer-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  background: var(--raised);
+  color: var(--dim);
+  text-align: center;
+}
+
+.viewer-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1.3rem;
+  min-width: 0;
+}
+
+/* The chart is the slider: an invisible range input lies on top of it, so dragging, arrow keys and
+   screen readers all work as usual. */
+.timeline {
+  position: relative;
+  height: 8.5rem;
+  background: var(--raised);
+}
+
+.timeline canvas,
+.timeline input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.timeline input {
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  appearance: none;
+  touch-action: pan-y;
+}
+
+.timeline input::-webkit-slider-thumb {
+  appearance: none;
+  width: 1px;
+  height: 8.5rem;
+}
+
+.timeline input::-moz-range-thumb {
+  width: 1px;
+  height: 8.5rem;
+  border: 0;
+}
+
+.timeline:has(input:focus-visible) {
+  outline: 2px solid var(--energy);
+  outline-offset: 3px;
+}
+
+.timeline output {
+  position: absolute;
+  top: 0.4rem;
+  padding: 0.1rem 0.5rem;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.timeline:hover output {
+  opacity: 1;
+}
+
+.timeline output:empty {
+  display: none;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem 1.1rem;
+}
+
+.play {
+  display: grid;
+  place-items: center;
+  width: 3.8rem;
+  height: 3.8rem;
+  background: var(--ink);
+  color: var(--bg);
+  transition: transform 0.3s var(--out);
+}
+
+.play:hover:enabled {
+  transform: scale(1.07);
+}
+
+.play svg {
+  width: 1.5rem;
+  fill: currentColor;
+}
+
+.turn {
+  min-width: 5.5rem;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.turn b {
+  font-size: 1.5rem;
+  color: var(--ink);
+}
+
+.speeds {
+  display: flex;
+  margin-left: auto;
+}
+
+.speeds button + button {
+  margin-left: -2px;
+}
+
+.moments {
+  padding: 0;
+  list-style: none;
+}
+
+.moments button {
+  display: flex;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 0.55rem 0.5rem;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  background: linear-gradient(var(--raised), var(--raised)) no-repeat 0 0 / 0 100%;
+  transition: background-size 0.4s var(--out);
+}
+
+.moments button:hover {
+  background-size: 100% 100%;
+}
+
+.moments span {
+  min-width: 2.2rem;
+  color: var(--energy);
+  font-variant-numeric: tabular-nums;
+}
+
+.follow {
+  --team: var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  background: var(--raised);
+  border-top: 4px solid var(--team);
+  transition: border-color 0.3s;
+}
+
+.follow[data-owner="0"] {
+  --team: var(--blue);
+}
+
+.follow[data-owner="1"] {
+  --team: var(--orange);
+}
+
+.follow p {
+  flex: 1 1 14rem;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.viewer-links p {
+  font-size: 0.9rem;
+  color: var(--energy);
+}
+
+.viewer[data-ended="true"] .viewer-links a {
+  background: var(--energy);
+  border-color: var(--energy);
+  color: var(--bg);
+}
+
+.keys {
+  font-size: 0.85rem;
+  line-height: 2;
+  color: var(--dim);
+}
+
+kbd {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--line);
+  font: inherit;
+  color: var(--ink);
+}
+
+kbd:not(:first-child) {
+  margin-left: 0.4rem;
+}
+
+@media (max-width: 900px) {
+  .viewer {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .viewer-board {
+    width: 100%;
+    max-width: calc(100svh - 14rem);
+    margin-inline: auto;
+  }
+
+  .viewer-page {
+    padding: 4.7rem var(--edge) 6rem;
+  }
+
+  .viewer-title {
+    margin-bottom: 0.6rem;
+    font-size: 0.9rem;
+  }
+
+  .timeline {
+    height: 4rem;
+  }
+
+  .controls {
+    gap: 0.6rem;
+  }
+
+  .play {
+    width: 3rem;
+    height: 3rem;
+  }
+
+  .turn {
+    min-width: 4.8rem;
+  }
+
+  .speeds button {
+    padding-inline: 0.55rem;
+  }
+
+  .tug {
+    padding: 0.7rem 0.8rem;
+  }
+
+  .tug p {
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    font-size: 0.85rem;
+  }
+
+  .keys {
+    display: none;
+  }
 }
 
 /* --- small screens --- */

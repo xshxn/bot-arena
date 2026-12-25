@@ -36,3 +36,5 @@ jobs:
         run: npm run build
       - name: Types
         run: npm run check
+      - name: Tests
+        run: npm test

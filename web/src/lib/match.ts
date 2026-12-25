@@ -1,4 +1,4 @@
-import type { Replay } from "./types";
+import type { Replay } from "./types.ts";
 
 export const TEAM = ["#3d8bff", "#ff6b2c"] as const;
 const HOT = ["#b9d6ff", "#ffd2b8"] as const;
@@ -8,13 +8,15 @@ const FRESH = 7; // turns a newly painted cell stays bright
 /** A replay that can jump to any turn. The files only store what changed each turn, so the whole
  *  board is worked out once for every turn: 576 cells x 301 turns is only 170 KB. */
 export class Match {
+  readonly replay: Replay;
   readonly turns: number;
   readonly cells: number;
   readonly scores: [number, number][] = [];
   private readonly owner: Int8Array; // -1 empty, or the player
   private readonly since: Int16Array; // the turn it was painted
 
-  constructor(readonly replay: Replay) {
+  constructor(replay: Replay) {
+    this.replay = replay;
     this.cells = replay.width * replay.height;
     this.turns = replay.frames.length - 1;
     this.owner = new Int8Array(this.cells * replay.frames.length).fill(-1);
@@ -59,8 +61,9 @@ export class Match {
     return 0;
   }
 
-  /** Draw the board at a moment. `time` can lie between two turns: units then glide. */
-  draw(ctx: CanvasRenderingContext2D, size: number, time: number): void {
+  /** Draw the board at a moment. `time` can lie between two turns: units then glide.
+   *  `beneath` can draw something on the ground, below the units. */
+  draw(ctx: CanvasRenderingContext2D, size: number, time: number, beneath?: () => void): void {
     const { width, height, frames } = this.replay;
     const turn = Math.max(0, Math.min(this.turns, Math.floor(time)));
     const part = Math.max(0, Math.min(1, time - turn));
@@ -99,6 +102,8 @@ export class Match {
       ctx.fill();
     }
 
+    beneath?.();
+    ctx.globalAlpha = 1;
     const next = new Map<number, [number, number]>();
     const after = frames[Math.min(turn + 1, this.turns)].u;
     for (let i = 0; i < after.length; i += 4) next.set(after[i], [after[i + 2], after[i + 3]]);

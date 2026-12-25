@@ -8,5 +8,6 @@ uv run python scripts/export.py data/arena.db web/public/data  # in the main fol
 cd web
 npm install
 npm run dev    # http://localhost:3000
+npm test       # the replay logic
 npm run build  # the finished site, in out/
 ```

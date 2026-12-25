@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { fitCanvas, loadMatch, type Match, prefersCalm, TEAM } from "@/lib/match";
 import { playerName } from "@/lib/names";
@@ -185,7 +186,10 @@ export function ScrollMatch({ info }: { info: ReplayInfo }) {
             </div>
           </div>
           <canvas className="lead-chart" ref={chartRef} onClick={jump} role="img" aria-label="Who was ahead on each turn" />
-          <p className="hint">Who is ahead, turn by turn. Click to jump there.</p>
+          <p className="hint">
+            Who is ahead, turn by turn. Click to jump there, or{" "}
+            <Link href={`/replays/${info.id}/`}>open the full viewer</Link>.
+          </p>
         </div>
       </div>
     </section>

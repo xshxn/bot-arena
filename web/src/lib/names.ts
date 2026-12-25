@@ -1,5 +1,12 @@
 import type { Player } from "./types";
 
+export const KINDS = {
+  comeback: "Comeback",
+  closest: "Close match",
+  upset: "Upset",
+  evolution: "Old against new",
+};
+
 /** "claude-haiku-5-5-2" -> "Haiku 2", "collector_bot" -> "Collector". */
 export function botName(bot: string): string {
   const model = bot.match(/^(?:claude-haiku-5-5|gpt-6-luna)-(\d+)$/);

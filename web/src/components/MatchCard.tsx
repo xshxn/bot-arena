@@ -1,15 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { fitCanvas, loadMatch, type Match } from "@/lib/match";
-import { playerName } from "@/lib/names";
+import { KINDS, playerName } from "@/lib/names";
 import type { ReplayInfo } from "@/lib/types";
 
-const KINDS = { comeback: "Comeback", closest: "Close match", upset: "Upset", evolution: "Old against new" };
-
-/** Shows how a match ended, and plays it while the pointer (or keyboard focus) is on it. */
+/** Shows how a match ended, plays it while the pointer (or keyboard focus) is on it, and opens it. */
 export function MatchCard({ info }: { info: ReplayInfo }) {
-  const card = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLAnchorElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -75,7 +74,7 @@ export function MatchCard({ info }: { info: ReplayInfo }) {
 
   const names = info.players.map(playerName);
   return (
-    <button type="button" className="match-card" ref={card}>
+    <Link href={`/replays/${info.id}/`} className="match-card" ref={card}>
       <canvas ref={canvasRef} aria-hidden="true" />
       <span className="match-kind">{KINDS[info.kind]}</span>
       <span className="match-score">
@@ -87,6 +86,6 @@ export function MatchCard({ info }: { info: ReplayInfo }) {
         </span>
       </span>
       <span className="match-reason">{info.reason}</span>
-    </button>
+    </Link>
   );
 }

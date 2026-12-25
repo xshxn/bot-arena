@@ -26,7 +26,7 @@ from arena.tournament.season import Standing, standings
 from arena.tournament.store import BotVersion, MatchRecord, Store
 
 CONTENDERS = 12  # only matches between the best versions are considered for watching
-PER_KIND = 2
+PER_KIND = 5
 
 
 def compact_replay(replay: dict[str, Any]) -> dict[str, Any]:
