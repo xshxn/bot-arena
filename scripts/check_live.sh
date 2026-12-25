@@ -4,6 +4,9 @@
 #     scripts/check_live.sh https://botarena.eshans.me [version]
 #
 # It only reads pages and sends one request that must be refused, so it costs nothing.
+#
+# Cloudflare's Bot Fight Mode must be off for the domain: it takes GitHub's computers for bots and
+# answers them with 403.
 set -euo pipefail
 site=$1
 version=${2:-}
@@ -37,6 +40,9 @@ expect() {
     sleep "$wait"
   done
   echo "FAILED: $what, $(tail -n 1 <<<"$answer")"
+  if grep --quiet "challenges.cloudflare.com\|Just a moment" <<<"$answer"; then
+    echo "  Cloudflare asked for proof of being a person. Is Bot Fight Mode on?"
+  fi
   failed=1
 }
 
@@ -45,5 +51,6 @@ for page in / /play/ /replays/ /leaderboard/ /evolution/ /experiments/; do
 done
 expect "the engine for the browser" "status 200" "$site/arena/python.json"
 expect "the server and its database" '"sitekey"' "$site/api/me"
-expect "refusing other websites" "status 403" --request POST --header "origin: https://example.com" --data "{}" "$site/api/bots"
+# Our own words, because Cloudflare's protection also answers with 403.
+expect "refusing other websites" "Use our own page" --request POST --header "origin: https://example.com" --data "{}" "$site/api/bots"
 exit "$failed"
