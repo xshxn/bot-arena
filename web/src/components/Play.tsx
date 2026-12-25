@@ -24,13 +24,13 @@ export function loadCodes(): Promise<Record<string, string>> {
   return codes;
 }
 
-function goToFight() {
+function goTo(section: "fight" | "improve") {
   // While a model writes, its text scrolls along, and Chrome then gives up on smooth scrolling here.
   const writing = document.querySelector('.workshop[data-busy="true"]') !== null;
   const calm = writing || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const fight = document.getElementById("fight");
-  fight?.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
-  fight?.querySelector("h2")?.focus({ preventScroll: true });
+  const place = document.getElementById(section);
+  place?.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+  place?.querySelector("h2")?.focus({ preventScroll: true });
 }
 
 export function Play({ opponents }: { opponents: Opponent[] }) {
@@ -102,7 +102,7 @@ export function Play({ opponents }: { opponents: Opponent[] }) {
                   disabled={improving}
                   onClick={() => {
                     setPicks([bot.id, picks[1] === bot.id ? "greedy_bot" : picks[1]]);
-                    goToFight();
+                    goTo("fight");
                   }}
                 >
                   Let it fight
@@ -126,6 +126,8 @@ export function Play({ opponents }: { opponents: Opponent[] }) {
         picks={picks}
         onPick={setPicks}
         locked={improving && loser ? `First decide below which version of ${loser.name} to keep.` : ""}
+        loser={loser && (loser.left ?? IMPROVEMENTS) > 0 ? loser.name : ""}
+        onImprove={() => goTo("improve")}
         onLoss={(next) => setLoss(next && { ...next, key: Date.now() })}
       />
       {loss && loser && (
@@ -142,7 +144,7 @@ export function Play({ opponents }: { opponents: Opponent[] }) {
           onChoose={(chosen) => {
             change(loser.id, (bot) => ({ ...chosen, left: bot.left }));
             setLoss(null);
-            goToFight();
+            goTo("fight");
           }}
         />
       )}

@@ -22,18 +22,23 @@ export function Fight({
   onPick,
   locked,
   onLoss,
+  loser,
+  onImprove,
 }: {
   fighters: Fighter[];
   picks: [string, string];
   onPick: (picks: [string, string]) => void;
   locked: string; // why no match can start now, or empty
   onLoss: (loss: Loss | null) => void; // after every match: did one of the visitor's bots lose?
+  loser: string; // the name of a bot that can be improved now, or empty
+  onImprove: () => void;
 }) {
   const [state, setState] = useState<"idle" | "one" | "many">("idle");
   const [live, setLive] = useState<Live | null>(null);
   const [tally, setTally] = useState<(0 | 1 | null)[]>([]);
   const [message, setMessage] = useState("");
   const [turn, setTurn] = useState(0);
+  const [last, setLast] = useState<"one" | "many">("one"); // what the loss came from
   const stage = useRef<HTMLDivElement>(null);
 
   const chosen = picks.map((id) => fighters.find((fighter) => fighter.id === id) ?? fighters[0]) as [Fighter, Fighter];
@@ -92,11 +97,20 @@ export function Fight({
       }
     }
     onLoss(loss);
+    setLast(kind);
     setState("idle");
   };
 
   const wins = (who: 0 | 1) => tally.filter((winner) => winner === who).length;
   const busy = state !== "idle" || locked !== "";
+  const notice = loser && (
+    <div className="lost">
+      <p>{loser} lost. An AI model can find out why and rewrite it.</p>
+      <button type="button" className="call" onClick={onImprove}>
+        Improve {loser}
+      </button>
+    </div>
+  );
   return (
     <section className="fight" id="fight">
       <h2 tabIndex={-1}>Fight</h2>
@@ -134,6 +148,7 @@ export function Fight({
               <i key={i} data-winner={i < tally.length ? String(tally[i]) : undefined} />
             ))}
           </div>
+          {last === "many" && notice}
         </div>
       )}
       {message && <p className="builder-error">{message}</p>}
@@ -142,7 +157,7 @@ export function Fight({
           <h2 className="viewer-title">
             Your match: <span>{live.note}</span>
           </h2>
-          <Viewer key={live.key} info={live.info} live={live}>
+          <Viewer key={live.key} info={live.info} live={live} notice={last === "one" && notice}>
             <button type="button" disabled={busy} onClick={() => start("one")}>
               Play another
             </button>

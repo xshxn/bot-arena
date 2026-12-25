@@ -122,8 +122,8 @@ export function Improve({
   };
 
   return (
-    <section className="improve" data-author={bot.model} aria-labelledby="improve-title">
-      <h2 id="improve-title">{bot.name} lost</h2>
+    <section className="improve" id="improve" data-author={bot.model} aria-labelledby="improve-title">
+      <h2 id="improve-title" tabIndex={-1}>{bot.name} lost</h2>
       <div className="improve-body">
         <form
           onSubmit={(event) => {
