@@ -59,3 +59,25 @@ export type ReplayInfo = {
 export type Frame = { u: number[]; p: number[]; e: number[]; n: [number, number] };
 
 export type Replay = ReplayInfo & { width: number; height: number; frames: Frame[] };
+
+export const RUNS = {
+  control: { letter: "A", title: "A: control", text: "The normal way. A new version has to beat the old one." },
+  strict: { letter: "B", title: "B: stricter test", text: "It must also be clearly better against bots that never change." },
+  "no-reports": { letter: "C", title: "C: no loss reports", text: "The models see only their results, not why they lost." },
+} as const;
+
+export type RunName = keyof typeof RUNS;
+
+/** What one run did for one bot. The exam is played against bots it never met. */
+export type RunResult = {
+  bot: string;
+  model: string;
+  generations: ("kept" | "rejected" | "no losses" | "failed")[];
+  games: number; // in the exam, for each version
+  before: number; // exam games won by the first version
+  after: number; // and by the last one
+  chance: number; // that luck alone explains the difference
+  cents: number; // what its rewrites cost
+};
+
+export type Experiments = Record<RunName, RunResult[]>;

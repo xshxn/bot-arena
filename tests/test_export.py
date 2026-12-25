@@ -107,3 +107,11 @@ def test_everything_the_website_needs(script, match, tmp_path):
         "requests": 1,
         "cost": 0.25,
     }
+
+
+def test_experiments_keep_the_results_but_not_the_messages(script):
+    results = json.loads((ROOT / "docs" / "experiments" / "results.json").read_text())
+    runs = script.experiments(results)
+    assert list(runs) == ["control", "strict", "no-reports"]
+    assert sum(bot["after"] for bot in runs["control"]) == results["runs"]["control"]["after"]
+    assert all("problems" not in bot for bots in runs.values() for bot in bots)
