@@ -37,6 +37,20 @@ The bot's code is sent over stdin as well, so no folder of the host is shared wi
 - **`SandboxError`**: *our* problem, such as Docker not running. The match stops and nobody
   loses: otherwise an outage would show up as a wave of losses in the ratings.
 
+## In a visitor's browser
+
+On the website, bots written for visitors never reach our server. They run in the visitor's own
+browser: Python compiled to WebAssembly, in a separate thread (`web/public/arena/worker.js`).
+
+| Attack | Defence |
+|---|---|
+| Never answer | the page stops the thread after 6 s without a sign of life |
+| Send data somewhere | the network functions are removed, and the browser blocks other websites for this file (`web/public/_headers`) |
+| Read the page, cookies or saved bots | a thread has no access to the page or its storage, and scripts can't read the cookie |
+| Run JavaScript from Python | the same rules forbid turning text into code |
+
+What's left is a bot that shows its own visitor a wrong result. Nobody else ever sees it.
+
 ## Known limits
 
 - Containers share the host's kernel, so a kernel vulnerability could still let a bot out.

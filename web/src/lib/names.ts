@@ -5,6 +5,7 @@ export const KINDS = {
   closest: "Close match",
   upset: "Upset",
   evolution: "Old against new",
+  live: "Your match",
 };
 
 /** "claude-haiku-5-5-2" -> "Haiku 2", "collector_bot" -> "Collector". */

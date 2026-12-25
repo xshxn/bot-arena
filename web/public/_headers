@@ -1,0 +1,18 @@
+# Sent by the web host with every file. The page may only talk to this site and to Cloudflare's check
+# for people.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# The thread that runs bots gets less: only files from here, and nothing else at all.
+/arena/worker.js
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
+
+/_next/static/*
+  Cache-Control: public, max-age=31556952, immutable
+
+/pyodide/*
+  Cache-Control: public, max-age=604800

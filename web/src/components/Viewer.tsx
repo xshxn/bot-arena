@@ -16,7 +16,14 @@ const ZOOM = 2.1; // while following a unit
  *  React would otherwise rebuild the whole page for every frame. */
 type Live = { time: number; x: number; y: number; zoom: number; stale: boolean };
 
-export function Viewer({ info, next }: { info: ReplayInfo; next: ReplayInfo }) {
+type Props = {
+  info: ReplayInfo;
+  next?: ReplayInfo;
+  live?: { match: Match; names: [string, string] }; // played just now, so there is nothing to load
+  children?: React.ReactNode; // more buttons
+};
+
+export function Viewer({ info, next, live: played, children }: Props) {
   const [match, setMatch] = useState<Match | null>(null);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -31,10 +38,18 @@ export function Viewer({ info, next }: { info: ReplayInfo; next: ReplayInfo }) {
   const slider = useRef<HTMLInputElement>(null);
   const hover = useRef<HTMLOutputElement>(null);
 
-  const names = useMemo(() => info.players.map(playerName) as [string, string], [info]);
+  const names = useMemo(
+    () => played?.names ?? (info.players.map(playerName) as [string, string]),
+    [info, played],
+  );
   const story = useMemo(() => (match ? moments(match, names) : []), [match, names]);
 
   useEffect(() => {
+    if (played) {
+      setPlaying(!prefersCalm());
+      setMatch(played.match);
+      return;
+    }
     let gone = false;
     loadMatch(info.id).then(
       (loaded) => {
@@ -51,7 +66,7 @@ export function Viewer({ info, next }: { info: ReplayInfo; next: ReplayInfo }) {
     return () => {
       gone = true;
     };
-  }, [info.id]);
+  }, [info.id, played]);
 
   useEffect(() => {
     const board = boardRef.current;
@@ -266,7 +281,8 @@ export function Viewer({ info, next }: { info: ReplayInfo; next: ReplayInfo }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement;
-      if (event.key === " " && target.closest("button, a")) return; // it already means "press this"
+      if (event.key === " " && target.closest("button, a, summary")) return; // it already means "press this"
+      if (target.closest("textarea, select, input:not([type=range])")) return; // somebody is typing
       const { toggle, step, seek, followNext, stopFollowing } = actions.current;
       const far = event.shiftKey ? 10 : 1;
       const keys: Record<string, () => void> = {
@@ -295,7 +311,7 @@ export function Viewer({ info, next }: { info: ReplayInfo; next: ReplayInfo }) {
           <div key={who}>
             <h2>
               {names[who]}
-              {ended && info.winner === who && <em> wins</em>}
+              {ended && !info.draw && info.winner === who && <em> wins</em>}
             </h2>
             <p>
               <b data-live={`score${who}`}>3</b>
@@ -397,12 +413,13 @@ export function Viewer({ info, next }: { info: ReplayInfo; next: ReplayInfo }) {
         </div>
 
         <div className="viewer-links">
-          <button type="button" onClick={share} disabled={!match}>
-            Share this moment
-          </button>
-          <Link href={`/replays/${next.id}/`}>
-            Next match
-          </Link>
+          {!played && (
+            <button type="button" onClick={share} disabled={!match}>
+              Share this moment
+            </button>
+          )}
+          {next && <Link href={`/replays/${next.id}/`}>Next match</Link>}
+          {children}
           <p role="status">{shared}</p>
         </div>
         <p className="keys">

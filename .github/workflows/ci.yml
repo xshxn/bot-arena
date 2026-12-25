@@ -30,7 +30,9 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            server/package-lock.json
       - run: npm ci
       - name: Build
         run: npm run build
@@ -38,3 +40,16 @@ jobs:
         run: npm run check
       - name: Tests
         run: npm test
+
+      # The server hands out the built website, so it's built after it.
+      - run: npm ci
+        working-directory: server
+      - name: Server types
+        run: npm run check
+        working-directory: server
+      - name: Server tests
+        run: npm test
+        working-directory: server
+      - name: Server build
+        run: npx cf build
+        working-directory: server
