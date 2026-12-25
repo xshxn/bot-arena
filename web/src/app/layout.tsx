@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Big_Shoulders, Instrument_Sans } from "next/font/google";
 import { Nav } from "@/components/Nav";
+import { LINKS } from "@/lib/links";
 import "./globals.css";
 
 // Tall and narrow, like the numbers on a stadium scoreboard.
@@ -23,11 +24,23 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${display.variable} ${body.variable}`}>
       <body>
+        <a href="#content" className="skip">
+          Skip to the content
+        </a>
         <Nav />
-        <main>{children}</main>
+        <main id="content" tabIndex={-1}>
+          {children}
+        </main>
         <footer className="footer">
           <span>Bot Arena</span>
           <span>AI models write the bots. Every match here was really played.</span>
+          <nav aria-label="About the author">
+            {LINKS.map((link) => (
+              <a key={link.name} href={link.href}>
+                {link.name}
+              </a>
+            ))}
+          </nav>
         </footer>
       </body>
     </html>

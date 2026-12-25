@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { againstHumans, ratingsOf } from "./family";
-import type { Bot, ReplayInfo, Site, Standing } from "./types";
+import type { Bot, Experiments, ReplayInfo, Site, Standing } from "./types";
 
 function read<T>(name: string): T {
   return JSON.parse(readFileSync(join(process.cwd(), "public", "data", name), "utf8"));
@@ -11,6 +11,7 @@ function read<T>(name: string): T {
 export const getSite = () => read<Site>("site.json");
 export const getLeaderboard = () => read<Standing[]>("leaderboard.json");
 export const getBots = () => read<Bot[]>("bots.json");
+export const getExperiments = () => read<Experiments>("experiments.json");
 export const getReplays = () => read<ReplayInfo[]>("replays.json");
 
 /** Every bot that evolved, with the ratings of its versions, on one scale for all of them. */

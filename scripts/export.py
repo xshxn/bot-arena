@@ -9,6 +9,7 @@ host and impossible to break in to. Run this again after a season to update it.
     leaderboard.json    the latest season, best first, with everyone's results against each other
     bots.json           every bot that a model wrote, with all its versions, but without the code
     code/<bot>.json     the code of those versions, only loaded when somebody opens one
+    experiments.json    how the bots did in each experiment
     replays.json        which matches can be watched, and why each one is worth it
     replays/<id>.json   one match
 """
@@ -241,6 +242,15 @@ def export(store: Store, out: Path) -> None:
     )
 
 
+def experiments(results: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """What the website shows from the file that scripts/plot_experiments.py writes."""
+    keys = ("bot", "model", "generations", "games", "before", "after", "chance", "cents")
+    return {
+        run: [{key: bot[key] for key in keys} for bot in bots]
+        for run, bots in results["bots"].items()
+    }
+
+
 def _seasons(store: Store) -> Iterable[int]:
     return range(1, store.next_season())
 
@@ -249,11 +259,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("database", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument(
+        "--experiments", type=Path, default=Path("docs/experiments/results.json"), metavar="FILE"
+    )
     args = parser.parse_args()
     if not args.database.exists():
         raise SystemExit(f"{args.database} doesn't exist")
     with Store(args.database) as store:
         export(store, args.out)
+    results = json.loads(args.experiments.read_text(encoding="utf-8"))
+    text = json.dumps(experiments(results), separators=(",", ":"))
+    (args.out / "experiments.json").write_text(text + "\n", encoding="utf-8")
     files = [path for path in args.out.rglob("*.json")]
     print(f"{len(files)} files, {sum(path.stat().st_size for path in files) / 1e6:.1f} MB")
 
