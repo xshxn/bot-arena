@@ -1,0 +1,419 @@
+{
+ "runs": {
+  "control": {
+   "bots": 6,
+   "gain": 221,
+   "after": 459,
+   "cents": 5.660887,
+   "kept": 13,
+   "tested": 28,
+   "replies": 31,
+   "failed_replies": 3
+  },
+  "strict": {
+   "bots": 6,
+   "gain": 249,
+   "after": 487,
+   "cents": 5.135501,
+   "kept": 11,
+   "tested": 28,
+   "replies": 28,
+   "failed_replies": 0
+  },
+  "no-reports": {
+   "bots": 6,
+   "gain": 175,
+   "after": 413,
+   "cents": 4.827095,
+   "kept": 7,
+   "tested": 28,
+   "replies": 28,
+   "failed_replies": 0
+  }
+ },
+ "models": {
+  "claude-haiku-5-5": {
+   "bots": 9,
+   "gain": 335,
+   "after": 599,
+   "cents": 9.38758,
+   "kept": 14,
+   "tested": 42,
+   "replies": 44,
+   "failed_replies": 2
+  },
+  "gpt-6-luna": {
+   "bots": 9,
+   "gain": 310,
+   "after": 760,
+   "cents": 6.235903,
+   "kept": 17,
+   "tested": 42,
+   "replies": 43,
+   "failed_replies": 1
+  }
+ },
+ "against_control": {
+  "strict": {
+   "differences": [
+    -10,
+    -1,
+    25,
+    -9,
+    5,
+    18
+   ],
+   "total": 28,
+   "chance": 0.5
+  },
+  "no-reports": {
+   "differences": [
+    -4,
+    -70,
+    65,
+    -46,
+    20,
+    -11
+   ],
+   "total": -46,
+   "chance": 0.78125
+  }
+ },
+ "bots": {
+  "control": [
+   {
+    "bot": "claude-haiku-5-5-1",
+    "model": "claude-haiku-5-5",
+    "generations": [
+     "kept",
+     "rejected",
+     "rejected",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 33,
+    "after": 60,
+    "chance": 2.532080361561384e-05,
+    "cents": 0.9157000000000001,
+    "replies": 5,
+    "problems": []
+   },
+   {
+    "bot": "claude-haiku-5-5-2",
+    "model": "claude-haiku-5-5",
+    "generations": [
+     "kept",
+     "kept",
+     "no losses",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 43,
+    "after": 113,
+    "chance": 3.091670257478196e-20,
+    "cents": 0.8747100000000001,
+    "replies": 4,
+    "problems": []
+   },
+   {
+    "bot": "claude-haiku-5-5-3",
+    "model": "claude-haiku-5-5",
+    "generations": [
+     "rejected",
+     "kept",
+     "rejected",
+     "kept",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 12,
+    "after": 25,
+    "chance": 0.007197380065917969,
+    "cents": 1.66282,
+    "replies": 7,
+    "problems": [
+     "Your bot ran without errors, but won only 1 of 4 test matches against the example bot, which moves at random. So it probably doesn't do what you intended. On average it ended with 146 painted cells (the example bot: 183) and 6.8 units.",
+     "Your bot ran without errors, but won only 1 of 4 test matches against the example bot, which moves at random. So it probably doesn't do what you intended. On average it ended with 146 painted cells (the example bot: 183) and 6.8 units."
+    ]
+   },
+   {
+    "bot": "gpt-6-luna-1",
+    "model": "gpt-6-luna",
+    "generations": [
+     "kept",
+     "no losses",
+     "kept",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 57,
+    "after": 104,
+    "chance": 6.401865149108232e-11,
+    "cents": 0.5829829999999999,
+    "replies": 4,
+    "problems": []
+   },
+   {
+    "bot": "gpt-6-luna-2",
+    "model": "gpt-6-luna",
+    "generations": [
+     "rejected",
+     "kept",
+     "kept",
+     "kept",
+     "kept"
+    ],
+    "games": 120,
+    "before": 43,
+    "after": 89,
+    "chance": 2.842170943040401e-14,
+    "cents": 0.9012100000000001,
+    "replies": 6,
+    "problems": [
+     "There is a problem with your reply: your reply has no complete ```python code block."
+    ]
+   },
+   {
+    "bot": "gpt-6-luna-3",
+    "model": "gpt-6-luna",
+    "generations": [
+     "rejected",
+     "kept",
+     "kept",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 50,
+    "after": 68,
+    "chance": 0.009559878856634896,
+    "cents": 0.723464,
+    "replies": 5,
+    "problems": []
+   }
+  ],
+  "strict": [
+   {
+    "bot": "claude-haiku-5-5-1",
+    "model": "claude-haiku-5-5",
+    "generations": [
+     "kept",
+     "rejected",
+     "kept",
+     "rejected",
+     "kept"
+    ],
+    "games": 120,
+    "before": 33,
+    "after": 50,
+    "chance": 0.0059881205670535564,
+    "cents": 0.9766199999999999,
+    "replies": 5,
+    "problems": []
+   },
+   {
+    "bot": "claude-haiku-5-5-2",
+    "model": "claude-haiku-5-5",
+    "generations": [
+     "rejected",
+     "kept",
+     "rejected",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 43,
+    "after": 112,
+    "chance": 3.3881317890172014e-21,
+    "cents": 1.08429,
+    "replies": 5,
+    "problems": []
+   },
+   {
+    "bot": "claude-haiku-5-5-3",
+    "model": "claude-haiku-5-5",
+    "generations": [
+     "rejected",
+     "rejected",
+     "kept",
+     "rejected",
+     "kept"
+    ],
+    "games": 120,
+    "before": 12,
+    "after": 50,
+    "chance": 7.457856554538012e-11,
+    "cents": 1.13061,
+    "replies": 5,
+    "problems": []
+   },
+   {
+    "bot": "gpt-6-luna-1",
+    "model": "gpt-6-luna",
+    "generations": [
+     "kept",
+     "kept",
+     "no losses",
+     "rejected",
+     "no losses"
+    ],
+    "games": 120,
+    "before": 57,
+    "after": 95,
+    "chance": 7.457856554538012e-11,
+    "cents": 0.43169,
+    "replies": 3,
+    "problems": []
+   },
+   {
+    "bot": "gpt-6-luna-2",
+    "model": "gpt-6-luna",
+    "generations": [
+     "rejected",
+     "kept",
+     "rejected",
+     "rejected",
+     "kept"
+    ],
+    "games": 120,
+    "before": 43,
+    "after": 94,
+    "chance": 1.199040866595169e-14,
+    "cents": 0.8064760000000001,
+    "replies": 5,
+    "problems": []
+   },
+   {
+    "bot": "gpt-6-luna-3",
+    "model": "gpt-6-luna",
+    "generations": [
+     "kept",
+     "rejected",
+     "rejected",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 50,
+    "after": 86,
+    "chance": 5.631591193377972e-09,
+    "cents": 0.705815,
+    "replies": 5,
+    "problems": []
+   }
+  ],
+  "no-reports": [
+   {
+    "bot": "claude-haiku-5-5-1",
+    "model": "claude-haiku-5-5",
+    "generations": [
+     "kept",
+     "rejected",
+     "rejected",
+     "rejected",
+     "kept"
+    ],
+    "games": 120,
+    "before": 33,
+    "after": 56,
+    "chance": 0.0002940768754342571,
+    "cents": 1.1455,
+    "replies": 5,
+    "problems": []
+   },
+   {
+    "bot": "claude-haiku-5-5-2",
+    "model": "claude-haiku-5-5",
+    "generations": [
+     "rejected",
+     "rejected",
+     "rejected",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 43,
+    "after": 43,
+    "chance": 1.0,
+    "cents": 1.07402,
+    "replies": 5,
+    "problems": []
+   },
+   {
+    "bot": "claude-haiku-5-5-3",
+    "model": "claude-haiku-5-5",
+    "generations": [
+     "kept",
+     "no losses",
+     "rejected",
+     "rejected",
+     "no losses"
+    ],
+    "games": 120,
+    "before": 12,
+    "after": 90,
+    "chance": 1.3400325923359048e-22,
+    "cents": 0.52331,
+    "replies": 3,
+    "problems": []
+   },
+   {
+    "bot": "gpt-6-luna-1",
+    "model": "gpt-6-luna",
+    "generations": [
+     "kept",
+     "rejected",
+     "rejected",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 57,
+    "after": 58,
+    "chance": 1.0,
+    "cents": 0.672902,
+    "replies": 5,
+    "problems": []
+   },
+   {
+    "bot": "gpt-6-luna-2",
+    "model": "gpt-6-luna",
+    "generations": [
+     "kept",
+     "kept",
+     "rejected",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 43,
+    "after": 109,
+    "chance": 4.211447813748381e-18,
+    "cents": 0.698875,
+    "replies": 5,
+    "problems": []
+   },
+   {
+    "bot": "gpt-6-luna-3",
+    "model": "gpt-6-luna",
+    "generations": [
+     "rejected",
+     "rejected",
+     "kept",
+     "rejected",
+     "rejected"
+    ],
+    "games": 120,
+    "before": 50,
+    "after": 57,
+    "chance": 0.0654296875,
+    "cents": 0.712488,
+    "replies": 5,
+    "problems": []
+   }
+  ]
+ }
+}
