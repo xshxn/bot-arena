@@ -164,6 +164,22 @@ test("a budget of zero, or one that isn't a number, switches new bots off", asyn
   assert.equal(requestsToModel().length, 0);
 });
 
+test("pausing stops everything that costs money, until it is switched on again", async () => {
+  const { post, path } = await madeBot();
+  const before = requestsToModel().length;
+  sqlite.exec("INSERT INTO pause (id, since) VALUES (1, 'now')");
+  const { answer, create } = await visit("7.7.7.7");
+  assert.equal(((await answer.json()) as { open: boolean }).open, false);
+  assert.equal((await create()).status, 503);
+  assert.equal((await post(path, LOST)).status, 503);
+  assert.equal(requestsToModel().length, before);
+  assert.equal(count("bots"), 1); // nobody lost a bot because of it
+
+  sqlite.exec("DELETE FROM pause");
+  assert.equal((await create()).status, 200);
+  assert.equal((await post(path, LOST)).headers.get("x-left"), "2");
+});
+
 test("a bot is given back when the model refuses", async () => {
   modelAnswer = () => new Response("quota", { status: 429 });
   const { create } = await visit();

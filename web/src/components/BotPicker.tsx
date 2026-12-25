@@ -30,10 +30,10 @@ export function BotPicker({ side, fighters, chosen, disabled, onPick }: Props) {
         className="corner-name"
         disabled={disabled}
         aria-haspopup="dialog"
-        aria-label={`${color}: ${chosen.name}. Choose another bot`}
+        aria-label={`${color}: ${chosen.name} Change bot`}
         onClick={open}
       >
-        <span>{chosen.name}</span>
+        <span>{chosen.name}</span>{" "}
         <i>Change</i>
       </button>
       <p className="corner-about">{chosen.about}</p>

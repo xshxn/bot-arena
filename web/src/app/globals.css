@@ -1498,7 +1498,7 @@ kbd:not(:first-child) {
 }
 
 .line .number {
-  color: #5d6170;
+  color: #9195a5;
   text-align: right;
   padding-right: 0.8rem;
   user-select: none;
@@ -1672,7 +1672,7 @@ kbd:not(:first-child) {
 
 @keyframes light-up {
   from {
-    color: #343846;
+    color: #666b7c;
   }
 }
 

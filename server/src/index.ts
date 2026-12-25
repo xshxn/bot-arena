@@ -168,7 +168,7 @@ async function improve(request: Request, env: Env, id: string): Promise<Response
 async function write(env: Env, bot: string, day: string, model: string, messages: Message[]): Promise<Response> {
   const request = await reserve(env.DB, bot, day, budget(env));
   if (request === null) {
-    throw new Refusal(503, "Today's budget for new bots is used up. It starts again at midnight UTC.");
+    throw new Refusal(503, "No new bots can be made right now. Try again tomorrow.");
   }
   let answer: Response;
   try {

@@ -26,7 +26,7 @@ export function Workshop({
           </li>
         ))}
       </ol>
-      <pre ref={paper} aria-label="What the model writes" tabIndex={0} />
+      <pre ref={paper} role="region" aria-label="What the model writes" tabIndex={0} />
       {steps.length === 0 && <p className="workshop-empty">{empty}</p>}
     </div>
   );

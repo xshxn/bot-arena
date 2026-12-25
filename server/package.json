@@ -8,6 +8,9 @@
     "dev": "npm run tables && cf build --mode development && vite preview --mode development --port 3113 --strictPort",
     "tables:live": "cf d1 migrations apply 0e899ce6-dead-47a3-bbfe-2b01db456a13",
     "deploy": "npm --prefix ../web run build && date +by-hand-%s > ../web/out/version.txt && cf build && ../scripts/release.sh",
+    "status": "node scripts/status.mjs",
+    "bots:off": "cf d1 query 0e899ce6-dead-47a3-bbfe-2b01db456a13 --quiet --sql \"INSERT OR IGNORE INTO pause (id, since) VALUES (1, datetime('now'))\" > /dev/null && npm run --silent status",
+    "bots:on": "cf d1 query 0e899ce6-dead-47a3-bbfe-2b01db456a13 --quiet --sql \"DELETE FROM pause\" > /dev/null && npm run --silent status",
     "check": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\""
   },
