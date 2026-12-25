@@ -7,11 +7,12 @@ import pytest
 
 from arena import cli
 from arena.agents import llm, writer
+from arena.agents.checks import TrialMatch, judge
 from arena.agents.draft import BotDraft
 from arena.agents.llm import BudgetError, LLMError, MeteredLLM, Reply
 from arena.agents.prompt import first_messages, revision_messages
 from arena.agents.study import Study
-from arena.agents.trial import TrialMatch, judge, try_out
+from arena.agents.trial import try_out
 from arena.agents.writer import MAX_TRIES, revise_bot, write_bot
 from arena.engine.state import GameConfig
 from arena.match import load_bot, run_match

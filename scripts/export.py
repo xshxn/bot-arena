@@ -24,35 +24,13 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from arena.replay import compact_replay
 from arena.tournament.gate import wins_needed
 from arena.tournament.season import Standing, standings
 from arena.tournament.store import BotVersion, MatchRecord, Store
 
 CONTENDERS = 12  # only matches between the best versions are considered for watching
 PER_KIND = 5
-
-
-def compact_replay(replay: dict[str, Any]) -> dict[str, Any]:
-    """Only what is needed to draw the match, in about a third of the space.
-
-    A cell is one number, x + y * width. Paint is cell * 2 + owner, and units are flat groups of
-    four: id, owner, x, y.
-    """
-    width = replay["config"]["width"]
-
-    def small(frame: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "u": [value for unit in frame["units"] for value in unit],
-            "p": [(x + y * width) * 2 + owner for x, y, owner in frame["painted"]],
-            "e": [x + y * width for x, y in frame["energy_cells"]],
-            "n": frame["energy"],
-        }
-
-    return {
-        "width": width,
-        "height": replay["config"]["height"],
-        "frames": [small(frame) for frame in (replay["initial"], *replay["turns"])],
-    }
 
 
 def leads(replay: dict[str, Any]) -> list[int]:

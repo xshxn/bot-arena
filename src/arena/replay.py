@@ -112,3 +112,26 @@ def verify_replay(replay: dict[str, Any]) -> bool:
         list(outcome.scores) == replay["result"]["scores"]
         and outcome.winner == replay["result"]["winner"]
     )
+
+
+def compact_replay(replay: dict[str, Any]) -> dict[str, Any]:
+    """Only what the website needs to draw the match, in about a third of the space.
+
+    A cell is one number, x + y * width. Paint is cell * 2 + owner, and units are flat groups of
+    four: id, owner, x, y.
+    """
+    width = replay["config"]["width"]
+
+    def small(frame: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "u": [value for unit in frame["units"] for value in unit],
+            "p": [(x + y * width) * 2 + owner for x, y, owner in frame["painted"]],
+            "e": [x + y * width for x, y in frame["energy_cells"]],
+            "n": frame["energy"],
+        }
+
+    return {
+        "width": width,
+        "height": replay["config"]["height"],
+        "frames": [small(frame) for frame in (replay["initial"], *replay["turns"])],
+    }

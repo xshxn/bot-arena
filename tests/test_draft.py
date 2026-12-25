@@ -6,8 +6,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from arena.agents.checks import MAX_CODE_CHARS
 from arena.agents.draft import (
-    MAX_CODE_CHARS,
     MAX_STRATEGY_CHARS,
     BotDraft,
     DraftError,

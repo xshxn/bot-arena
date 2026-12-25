@@ -47,12 +47,16 @@ export type Bot = { bot: string; author: string; current: number; versions: BotV
 
 export type ReplayInfo = {
   id: number;
-  kind: "comeback" | "closest" | "upset" | "evolution";
+  kind: "comeback" | "closest" | "upset" | "evolution" | "live"; // live: just played by a visitor
   reason: string;
   players: [Player, Player];
   scores: [number, number];
   winner: 0 | 1;
+  draw?: boolean; // only in live matches; `winner` means nothing then
 };
+
+/** One of the arena's bots that visitors can play against. */
+export type Opponent = Player & { about: string };
 
 /** u: id, owner, x, y for each unit. p: painted cells as cell * 2 + owner. e: energy cells.
  *  n: energy each player holds. A cell is x + y * width. */

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 const LINKS = [
+  ["/play/", "Play"],
   ["/replays/", "Matches"],
   ["/leaderboard/", "Ranking"],
   ["/evolution/", "Evolution"],

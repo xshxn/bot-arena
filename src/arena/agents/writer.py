@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from arena.agents.draft import Draft, DraftError, read_draft, read_revision
 from arena.agents.llm import Message, MeteredLLM, Reply
-from arena.agents.prompt import first_messages, revision_messages
+from arena.agents.prompt import RETRY, first_messages, revision_messages
 from arena.agents.study import Study
 from arena.agents.trial import try_out
 from arena.tournament.store import BotVersion, Verdict
@@ -161,7 +161,6 @@ def _feedback(attempt: Try) -> list[Message]:
         {"role": "assistant", "content": said},
         {
             "role": "user",
-            "content": f"{attempt.problem}\n\nFind the cause and fix it. Reply in the same format "
-            "as before, with the complete bot in one code block.",
+            "content": f"{attempt.problem}\n\n{RETRY}",
         },
     ]

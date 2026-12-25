@@ -1,0 +1,87 @@
+/** Has bots written by the server, and keeps the finished ones in this browser. */
+
+export type Me = { left: number; limit: number; open: boolean; sitekey: string };
+
+export type MyBot = {
+  id: string;
+  name: string;
+  model: string;
+  idea: string;
+  strategy: string;
+  code: string;
+  works: boolean; // it passed the test against the example bot
+};
+
+const SHELF = "bot-arena-bots";
+
+export function loadBots(): MyBot[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(SHELF) ?? "[]");
+    if (!Array.isArray(saved)) return [];
+    const keys = ["id", "name", "model", "idea", "strategy", "code"];
+    return saved.filter((bot) => bot && keys.every((key) => typeof bot[key] === "string"));
+  } catch {
+    return []; // unreadable, or storage is switched off
+  }
+}
+
+/** False if the browser refuses to save. */
+export function saveBots(bots: MyBot[]): boolean {
+  try {
+    localStorage.setItem(SHELF, JSON.stringify(bots));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function askMe(): Promise<Me> {
+  const answer = await fetch("/api/me");
+  if (!answer.ok || !answer.headers.get("content-type")?.includes("json")) throw new Error("no server");
+  return answer.json();
+}
+
+export type Reply = { bot: string; text: string; truncated: boolean };
+
+export async function writeBot(path: string, body: Record<string, string>, onText: (text: string) => void): Promise<Reply> {
+  const answer = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!answer.ok || !answer.body) {
+    const why = await answer.json().catch(() => null);
+    throw new Error(why?.error ?? "The server didn't answer. Try again in a moment.");
+  }
+  return { bot: answer.headers.get("x-bot") ?? "", ...(await readStream(answer.body, onText)) };
+}
+
+/** Puts together an answer that arrives piece by piece: lines that start with "data: ". A piece can
+ *  end anywhere, also in the middle of a line or of a letter. */
+export async function readStream(
+  body: ReadableStream<Uint8Array>,
+  onText: (text: string) => void,
+): Promise<{ text: string; truncated: boolean }> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let rest = "";
+  let finish: string | null = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    const lines = (rest + decoder.decode(value, { stream: !done })).split("\n");
+    rest = done ? "" : (lines.pop() ?? "");
+    for (const line of lines) {
+      if (!line.startsWith("data:") || line.includes("[DONE]")) continue;
+      const choice = JSON.parse(line.slice(5)).choices?.[0];
+      finish = choice?.finish_reason ?? finish;
+      if (choice?.delta?.content) {
+        text += choice.delta.content;
+        onText(text);
+      }
+    }
+    if (done) break;
+  }
+  if (finish === null) throw new Error("The model stopped in the middle of its answer.");
+  return { text, truncated: finish === "length" };
+}

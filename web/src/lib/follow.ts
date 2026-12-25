@@ -101,6 +101,7 @@ export function moments(match: Match, names: readonly [string, string]): Moment[
     found.push({ turn: from, text: `${who} gains ${Math.abs(swing)} cells in ${SWING_TURNS} turns` });
   }
 
+  if (replay.draw) return found.sort((a, b) => a.turn - b.turn); // the rest is about the winner
   const { turn: low, behind } = match.lowPoint;
   if (behind >= 20) found.push({ turn: low, text: `${names[replay.winner]} is ${behind} cells behind` });
   const back = match.turnaround;

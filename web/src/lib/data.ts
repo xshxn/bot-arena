@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { againstHumans, ratingsOf } from "./family";
-import type { Bot, Experiments, ReplayInfo, Site, Standing } from "./types";
+import type { Bot, Experiments, Opponent, ReplayInfo, Site, Standing } from "./types";
 
 function read<T>(name: string): T {
   return JSON.parse(readFileSync(join(process.cwd(), "public", "data", name), "utf8"));
@@ -13,6 +13,12 @@ export const getLeaderboard = () => read<Standing[]>("leaderboard.json");
 export const getBots = () => read<Bot[]>("bots.json");
 export const getExperiments = () => read<Experiments>("experiments.json");
 export const getReplays = () => read<ReplayInfo[]>("replays.json");
+
+/** Who visitors can play against. The code is left out: the page only loads it for a match. */
+export function getOpponents(): Opponent[] {
+  const bots = read<(Opponent & { code: string })[]>("../arena/bots.json");
+  return bots.map(({ bot, version, author, about }) => ({ bot, version, author, about }));
+}
 
 /** Every bot that evolved, with the ratings of its versions, on one scale for all of them. */
 export function getFamilies() {

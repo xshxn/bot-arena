@@ -55,7 +55,10 @@ export default function Home() {
           </h1>
           <div className="hero-lead">
             <p>Language models that learn from their losses and rewrite their own code.</p>
-            <Link href={`/replays/${comeback.id}/`} className="call">
+            <Link href="/play/" className="call">
+              Build your own bot
+            </Link>
+            <Link href={`/replays/${comeback.id}/`} className="call quiet">
               Watch a match
             </Link>
             {LINKS.map((link) => (
