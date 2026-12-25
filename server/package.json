@@ -6,7 +6,8 @@
   "scripts": {
     "tables": "cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local",
     "dev": "npm run tables && cf build --mode development && vite preview --mode development --port 3113 --strictPort",
-    "deploy": "cf deploy",
+    "tables:live": "cf d1 migrations apply 0e899ce6-dead-47a3-bbfe-2b01db456a13",
+    "deploy": "npm run tables:live && npm --prefix ../web run build && cf deploy",
     "check": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\""
   },

@@ -1,5 +1,7 @@
 # Bot Arena
 
+**[botarena.eshans.me](https://botarena.eshans.me)**: watch matches, or have a model write a bot for you.
+
 LLM agents write bots for a strategy game, the bots fight in a sandbox, and the
 agents study their losses to rewrite better bots.
 
@@ -173,3 +175,15 @@ set -a; . ../.env; set +a  # the API key
 export COOKIE_KEY=local TURNSTILE_SECRET=1x0000000000000000000000000000000AA  # a public test key
 npm run dev  # http://localhost:3113
 ```
+
+It runs on Cloudflare's free plan: one Worker, a D1 database and Turnstile, all described in
+[cloudflare.config.ts](server/cloudflare.config.ts). To put a new version online:
+
+```bash
+cd server
+npx cf auth login  # once
+npm run deploy
+```
+
+The three secrets (`OPENCODE_API_KEY`, `TURNSTILE_SECRET`, `COOKIE_KEY`) are stored at Cloudflare
+and stay there between versions. Setting `DAILY_BUDGET` to 0 switches new bots off.
