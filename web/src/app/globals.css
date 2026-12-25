@@ -1696,22 +1696,31 @@ kbd:not(:first-child) {
   gap: 0.4rem 1rem;
 }
 
+/* The dark track is all the games that were played. */
 .proof-bars i {
   grid-column: 1 / -1;
   height: clamp(2.5rem, 7vw, 5.5rem);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.proof-bars i::before {
+  content: "";
+  display: block;
   width: calc(var(--fill) * 100%);
-  background: #3a3e4c;
+  height: 100%;
+  background: #5b6072;
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 1.3s 0.2s var(--out);
 }
 
-.proof-bars [data-key="after"] i {
-  background: linear-gradient(90deg, var(--blue) 50%, var(--orange) 50%);
+.proof-bars [data-key="after"] i::before {
+  background: var(--orange);
   transition-delay: 0.7s;
 }
 
-.reveal[data-seen="true"] .proof-bars i {
+.reveal[data-seen="true"] .proof-bars i::before {
   transform: none;
 }
 
