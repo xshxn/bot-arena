@@ -26,6 +26,34 @@ export function fixMessages(idea: string, reply: string, problem: string): Messa
   ];
 }
 
+export type Lost = { idea: string; code: string; notes: string; report: string; hint: string };
+
+/** Asks for a better version of a bot that lost. Like in the arena, every improvement is a new
+ *  conversation, so the notes are all the model knows about earlier ones. */
+export function improveMessages({ idea, code, notes, report, hint }: Lost): Message[] {
+  const parts = [
+    prompt.rules,
+    `# Your bot\n\n\`\`\`python\n${code}\n\`\`\``,
+    idea && prompt.wish.replace("{idea}", () => idea),
+    notes && `# Your notes on earlier changes\n\n${notes}`,
+    `# The match it lost\n\n${report}`,
+    prompt.improve,
+    hint && prompt.hint.replace("{hint}", () => hint),
+  ];
+  return [
+    { role: "system", content: prompt.system },
+    { role: "user", content: parts.filter(Boolean).join("\n\n") },
+  ];
+}
+
+export function repairMessages(lost: Lost, reply: string, problem: string): Message[] {
+  return [
+    ...improveMessages(lost),
+    { role: "assistant", content: reply },
+    { role: "user", content: `${problem}\n\n${prompt.retry}` },
+  ];
+}
+
 export async function askModel(
   url: string,
   apiKey: string,

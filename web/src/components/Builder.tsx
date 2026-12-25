@@ -6,6 +6,7 @@ import { type Me, type MyBot, type Reply, writeBot } from "@/lib/builder";
 import { authorName } from "@/lib/names";
 import { loadCodes } from "./Play";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
+import { type Step, show, Workshop } from "./Workshop";
 
 const MODELS = ["claude-haiku-5-5", "gpt-6-luna"];
 const TRIES = 3;
@@ -15,8 +16,6 @@ const IDEAS = [
   "Paint my own half in neat rows and never leave a gap.",
   "Steal cells the enemy just painted, as fast as I can.",
 ];
-
-type Step = { text: string; state: "running" | "good" | "bad" };
 
 /** Where a visitor describes a bot and watches a model write, test and fix it. */
 export function Builder({
@@ -39,7 +38,7 @@ export function Builder({
   const [error, setError] = useState("");
   const check = useRef<TurnstileHandle>(null);
   const paper = useRef<HTMLPreElement>(null);
-  const progress = useRef<HTMLElement>(null);
+  const progress = useRef<HTMLOListElement>(null);
 
   // Leaving the page would throw away a bot that is already paid for.
   useEffect(() => {
@@ -52,18 +51,14 @@ export function Builder({
   const begin = (text: string) => setSteps((all) => [...all, { text, state: "running" }]);
   const end = (state: "good" | "bad", text: string) =>
     setSteps((all) => [...all.slice(0, -1), { text, state }]);
-  const show = (text: string) => {
-    if (!paper.current) return;
-    paper.current.textContent = text;
-    paper.current.scrollTop = paper.current.scrollHeight;
-  };
+  const write = (text: string) => show(paper.current, text);
 
   const build = async () => {
     const wish = idea.trim();
     setBusy(true);
     setError("");
     setSteps([]);
-    show("");
+    write("");
     let best: MyBot | null = null;
     try {
       let reply: Reply | null = null;
@@ -71,8 +66,8 @@ export function Builder({
       for (let attempt = 1; attempt <= TRIES; attempt++) {
         begin(attempt === 1 ? `${authorName(model)} is writing` : `${authorName(model)} is fixing it, try ${attempt} of ${TRIES}`);
         reply = reply
-          ? { ...(await writeBot(`/api/bots/${reply.bot}/fix`, { idea: wish, reply: reply.text, problem }, show)), bot: reply.bot }
-          : await writeBot("/api/bots", { model, idea: wish, token }, show);
+          ? { ...(await writeBot(`/api/bots/${reply.bot}/fix`, { idea: wish, reply: reply.text, problem }, write)), bot: reply.bot }
+          : await writeBot("/api/bots", { model, idea: wish, token }, write);
         const draft = await readBot(reply.text, reply.truncated);
         if (draft.problem !== undefined) {
           problem = draft.problem;
@@ -174,17 +169,13 @@ export function Builder({
         )}
       </form>
 
-      <div className="workshop" data-busy={busy}>
-        <ol ref={progress as React.RefObject<HTMLOListElement>} aria-live="polite">
-          {steps.map((step, i) => (
-            <li key={i} data-state={step.state}>
-              {step.text}
-            </li>
-          ))}
-        </ol>
-        <pre ref={paper} aria-label="What the model writes" tabIndex={0} />
-        {steps.length === 0 && <p className="workshop-empty">Your bot&apos;s code will appear here while the model writes it.</p>}
-      </div>
+      <Workshop
+        steps={steps}
+        busy={busy}
+        paper={paper}
+        progress={progress}
+        empty="Your bot's code will appear here while the model writes it."
+      />
     </section>
   );
 }

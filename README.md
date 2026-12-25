@@ -23,7 +23,7 @@ How untrusted bots are contained: [docs/SANDBOX.md](docs/SANDBOX.md).
 - [x] LLM agents that write a bot, test it in the sandbox and fix their own mistakes
 - [x] LLM agents that study their losses and improve their bots
 - [x] Controlled experiments on what makes them improve, judged by opponents they never met
-- [x] A website where visitors watch matches, have a model write a bot for them, and let it fight in their browser
+- [x] A website where visitors watch matches, have a model write a bot for them, let it fight in their browser, and have it improved after a loss
 
 ### Bots that improve themselves
 
@@ -163,9 +163,10 @@ cd web && npm install && npm run dev
 ```
 
 Visitors can also have bots written. That needs the small server in [server](server), which keeps
-the API key and enforces the limits: 6 bots per visitor, 20 a day per internet connection, and
-$0.25 a day in total. Matches need no server. The same Python engine runs in the browser, in its own
-thread without network access ([how that is contained](docs/SANDBOX.md#in-a-visitors-browser)).
+the API key and enforces the limits: 6 bots per visitor, 3 improvements per bot, 20 bots a day per
+internet connection, and $0.25 a day in total. Matches need no server. The same Python engine runs
+in the browser, in its own thread without network access
+([how that is contained](docs/SANDBOX.md#in-a-visitors-browser)).
 To run everything on your own computer:
 
 ```bash

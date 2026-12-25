@@ -15,7 +15,16 @@ import types
 from collections.abc import Callable
 from typing import Any
 
-from arena.agents.checks import SEEDS, DraftError, TrialMatch, check_code, judge, split_reply
+from arena.agents.checks import (
+    SEEDS,
+    DraftError,
+    TrialMatch,
+    check_code,
+    judge,
+    split_reply,
+    split_sections,
+)
+from arena.agents.study import report
 from arena.match import MatchOutcome, run_match
 from arena.replay import compact_replay
 
@@ -63,10 +72,14 @@ class _Bot:
 
 
 def read_reply(reply: str, truncated: bool) -> str:
-    """Find the bot in a model's reply: {"strategy", "code"}, or {"problem"} for the model."""
+    """Find the bot in a model's reply: {"strategy", "code"}, or {"problem"} for the model.
+
+    A new version of a bot also comes with a "hypothesis" and a "change". If a model forgets
+    them, that isn't worth paying for another try."""
     try:
         text, code = split_reply(reply, truncated)
-        return json.dumps({"strategy": text.strip(), "code": check_code(code)})
+        parts = {"hypothesis": "", "change": "", **split_sections(text)}
+        return json.dumps({"strategy": text.strip(), "code": check_code(code), **parts})
     except (DraftError, ValueError) as error:
         return json.dumps({"problem": f"There is a problem with your reply: {error}."})
 
@@ -91,16 +104,22 @@ def trial(code: str, example: str, beat: Beat) -> str:
     return json.dumps({"problem": judge(matches), "wins": wins})
 
 
-def play(first: str, second: str, seed: int, beat: Beat) -> str:
-    """One match, with its replay in the format of the website."""
+def play(first: str, second: str, seed: int, beat: Beat, explain: bool = False) -> str:
+    """One match, with its replay in the format of the website. With `explain`, also a report for
+    the model on why the loser lost."""
     outcome = _match((first, second), seed, beat)
+    winner = outcome.result.winner
+    why = None
+    if explain and winner is not None:
+        why = report(outcome.replay, 1 - winner, outcome.last_error[1 - winner])
     return json.dumps(
         {
-            "winner": outcome.result.winner,
+            "winner": winner,
             "scores": outcome.result.scores,
             "forfeits": outcome.result.forfeits,
             "errors": outcome.errors,
             "last_error": outcome.last_error,
+            "report": why,
             "replay": compact_replay(outcome.replay),
         },
         separators=(",", ":"),

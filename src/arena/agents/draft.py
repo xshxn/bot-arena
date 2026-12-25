@@ -9,22 +9,16 @@ Nothing here runs the code. It is only read, so this is safe outside the sandbox
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
-from arena.agents.checks import DraftError, check_code, split_reply
+from arena.agents.checks import DraftError, check_code, split_reply, split_sections
 from arena.agents.llm import Reply
 
 MAX_STRATEGY_CHARS = 1_000
 MAX_NOTE_CHARS = 600
-
-# "Hypothesis:" or "Change:" at the start of a line, also as a heading or in bold.
-SECTION = re.compile(
-    r"^[ \t#>*_-]*(hypothesis|change)[*_ \t]*(?::[*_ \t]*|$)", re.IGNORECASE | re.MULTILINE
-)
 
 
 class Draft(BaseModel):
@@ -104,10 +98,7 @@ def read_draft(reply: Reply) -> BotDraft:
 def read_revision(reply: Reply) -> RevisionDraft:
     """The same for a new version of a bot, which must come with a hypothesis."""
     text, code = split_reply(reply.text, reply.truncated)
-    _, *found = SECTION.split(text)  # then name, text, name, text...
-    sections: dict[str, str] = {}
-    for name, content in zip(found[::2], found[1::2], strict=True):
-        sections.setdefault(name.lower(), content)
+    sections = split_sections(text)
     with _explained():
         return RevisionDraft(
             hypothesis=sections.get("hypothesis", ""), change=sections.get("change", ""), code=code

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
@@ -14,7 +14,8 @@ const realFetch = globalThis.fetch;
 /** The few methods of Cloudflare's database that we use, on top of the SQLite in Node. */
 function database() {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(join(import.meta.dirname, "../migrations/0001_bots.sql"), { encoding: "utf8" }));
+  const migrations = join(import.meta.dirname, "../migrations");
+  for (const name of readdirSync(migrations).sort()) sqlite.exec(readFileSync(join(migrations, name), "utf8"));
   const prepare = (sql: string, values: (string | number)[] = []) => ({
     bind: (...given: (string | number)[]) => prepare(sql, given),
     first: async () => sqlite.prepare(sql).get(...values) ?? null,
@@ -192,6 +193,81 @@ test("a bot can be fixed twice, only by its visitor", async () => {
   const { messages } = JSON.parse(requestsToModel()[1].body);
   assert.deepEqual(messages.map((m: { role: string }) => m.role), ["system", "user", "assistant", "user"]);
   assert.match(messages[3].content, /^It crashed\.\n\nFind the cause/);
+});
+
+const LOST = { idea: "Guard my home.", code: "def act(obs): ...", report: "You lost 10-90.", hint: "Be $& brave.", notes: "" };
+
+async function madeBot() {
+  const visitor = await visit();
+  const made = await visitor.create();
+  await made.text();
+  return { ...visitor, path: `/api/bots/${made.headers.get("x-bot")}/improve` };
+}
+
+test("a bot that lost can be improved three times, only by its visitor", async () => {
+  const { post, path } = await madeBot();
+  const other = await visit();
+  assert.equal((await other.post(path, LOST)).status, 403);
+  for (const left of ["2", "1", "0"]) {
+    const answer = await post(path, LOST);
+    assert.equal(answer.status, 200);
+    assert.equal(answer.headers.get("x-left"), left);
+    await answer.text();
+  }
+  assert.equal((await post(path, LOST)).status, 403);
+  assert.equal(requestsToModel().length, 4);
+  assert.equal(count("bots"), 1); // it doesn't use up another bot
+});
+
+test("three improvements stay three when they are asked for all at once", async () => {
+  const { post, path } = await madeBot();
+  const answers = await Promise.all(Array.from({ length: 15 }, () => post(path, LOST)));
+  assert.equal(answers.filter((answer) => answer.status === 200).length, 3);
+});
+
+test("the model sees its bot, the report and the suggestion", async () => {
+  const { post, path } = await madeBot();
+  await (await post(path, { ...LOST, notes: "v2: ran faster." })).text();
+  const [system, user] = JSON.parse(requestsToModel()[1].body).messages;
+  assert.equal(system.role, "system");
+  const order = ["Game Rules", "def act(obs): ...", "Guard my home.", "v2: ran faster.", "You lost 10-90.", "Hypothesis:", "Be $& brave."];
+  const places = order.map((text) => user.content.indexOf(text));
+  assert.ok(places[0] > 0);
+  assert.deepEqual(places, [...places].sort((a, b) => a - b));
+});
+
+test("an improvement that doesn't work gets one second attempt", async () => {
+  const { post, path } = await madeBot();
+  const again = { ...LOST, reply: "my new bot", problem: "It crashed." };
+  assert.equal((await post(path, again)).status, 403); // nothing to repair yet
+  assert.equal((await post(path, LOST)).status, 200);
+  const second = await post(path, again);
+  assert.equal(second.headers.get("x-left"), "2");
+  assert.equal((await post(path, again)).status, 403);
+  const { messages } = JSON.parse(requestsToModel()[2].body);
+  assert.equal(messages[2].content, "my new bot");
+  assert.match(messages[3].content, /^It crashed\./);
+});
+
+test("an improvement is given back when the model refuses", async () => {
+  const { post, path } = await madeBot();
+  modelAnswer = () => new Response("quota", { status: 429 });
+  for (let i = 0; i < 5; i++) assert.equal((await post(path, LOST)).status, 502);
+  assert.equal((await post(path, { ...LOST, problem: "It crashed." })).status, 403);
+  modelAnswer = () => stream(STREAM);
+  assert.equal((await post(path, LOST)).headers.get("x-left"), "2");
+});
+
+test("improvements respect the budget and need a bot and a report", async () => {
+  const { post, path } = await madeBot();
+  assert.equal((await post(path, { ...LOST, code: "" })).status, 400);
+  assert.equal((await post(path, { ...LOST, report: "" })).status, 400);
+  assert.equal((await post(path, { ...LOST, hint: "x".repeat(301) })).status, 413);
+  assert.equal((await post(path, LOST, { origin: "https://evil.test" })).status, 403);
+  env.DAILY_BUDGET = "0";
+  assert.equal((await post(path, LOST)).status, 503);
+  env.DAILY_BUDGET = "0.25";
+  assert.equal((await post(path, LOST)).headers.get("x-left"), "2");
 });
 
 test("requests that don't come from our page are refused before they cost anything", async () => {

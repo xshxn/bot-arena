@@ -1,10 +1,13 @@
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from arena import browser
+from arena.agents.study import report
 from arena.match import load_bot, run_match
 
 ROOT = Path(__file__).parents[1]
@@ -87,11 +90,40 @@ def test_a_bot_cannot_change_what_its_opponent_sees():
 
 def test_a_reply_is_split_into_strategy_and_code():
     good = json.loads(browser.read_reply(f"I wait.\n\n```python\n{LAZY}```", False))
-    assert good == {"strategy": "I wait.", "code": LAZY}
+    assert good == {"strategy": "I wait.", "code": LAZY, "hypothesis": "", "change": ""}
     assert "no complete" in json.loads(browser.read_reply("Sorry, no.", False))["problem"]
     assert "cut off" in json.loads(browser.read_reply("```python\n", True))["problem"]
     broken = json.loads(browser.read_reply("```python\ndef act(obs) return\n```", False))
     assert "syntax error on line 1" in broken["problem"]
+
+
+def test_a_new_version_comes_with_its_idea():
+    reply = f"**Hypothesis:** Too slow.\n\nChange: Run.\n\n```python\n{LAZY}```"
+    read = json.loads(browser.read_reply(reply, False))
+    assert (read["hypothesis"], read["change"], read["code"]) == ("Too slow.", "Run.", LAZY)
+
+
+def test_the_loser_gets_the_same_report_as_in_the_arena():
+    played = json.loads(browser.play(GREEDY, RANDOM, 7, quiet, True))
+    bots = [load_bot(ROOT / "bots" / f"{name}_bot.py") for name in ("greedy", "random")]
+    assert played["winner"] == 0
+    assert played["report"] == report(run_match(tuple(bots), seed=7).replay, 1)
+    assert json.loads(browser.play(GREEDY, RANDOM, 7, quiet))["report"] is None
+
+
+def test_a_bot_that_crashes_gets_a_report_with_its_error():
+    broken = "def act(obs):\n    return 1 / 0\n"
+    played = json.loads(browser.play(LAZY, broken, 1, quiet, True))
+    assert played["winner"] == 0
+    assert "so you forfeited" in played["report"]
+    assert "ZeroDivisionError" in played["report"]
+
+
+def test_the_browser_needs_no_database(bundle):
+    """Python in the browser comes without sqlite3, so nothing we send may import it."""
+    code = "import sys; import arena.browser; print('sqlite3' in sys.modules)"
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == "False"
 
 
 def test_the_visitor_prompt_is_the_same_as_in_the_arena(bundle):
@@ -102,6 +134,8 @@ def test_the_visitor_prompt_is_the_same_as_in_the_arena(bundle):
     assert prompt["system"] == system["content"]
     assert prompt["start"] == user["content"]
     assert prompt["wish"].count("{idea}") == 1
+    assert prompt["hint"].count("{hint}") == 1
+    assert prompt["start"].startswith(prompt["rules"])
 
 
 def test_visitors_get_every_bot_as_an_opponent(bundle):
