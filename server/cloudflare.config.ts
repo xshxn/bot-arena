@@ -10,6 +10,7 @@ const LOCAL_DB = "00000000-0000-4000-8000-000000000000"; // any number will do o
 export default defineConfig(({ mode }) => {
   const local = mode === "development";
   return {
+    accountId: "b11f07b6668755f48e6bdab2f56ebb41", // an address, not a secret
     worker: {
       name: "bot-arena",
       entrypoint,
