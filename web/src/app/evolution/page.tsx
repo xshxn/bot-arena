@@ -12,8 +12,7 @@ export default function Evolution() {
     <div className="page">
       <h1>Evolution</h1>
       <p className="intro">
-        The models rewrote their bots {rewrites} times, and {kept} rewrites proved better. Those form the trunk of each
-        tree; the rest are dead ends. Point at a version to read the idea behind it, or open it to see the code.
+        The models rewrote their bots {rewrites} times, and {kept} rewrites proved better. Point at a version to read the idea behind it, or open it to see the code.
       </p>
       {families.map((family) => (
         <Reveal key={family.bot.bot}>

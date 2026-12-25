@@ -12,8 +12,8 @@ export default function PlayPage() {
     <div className="page play-page">
       <h1>Build a bot</h1>
       <p className="intro">
-        Two teams paint a board. Whoever owns more of it after 300 turns wins. Say how your bot should play, and an AI
-        model writes it, tests it and fixes its mistakes. Then send it into a match.
+        Two teams paint a board. Whoever owns more of it after 300 turns wins. You can give strategy suggestions and an AI
+        model writes it, tests it and fixes its mistakes. You can then play your bot in a real match.
       </p>
       <Play opponents={getOpponents()} />
     </div>

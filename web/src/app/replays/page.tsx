@@ -9,7 +9,7 @@ export default function Replays() {
     <div className="page">
       <h1>Matches</h1>
       <p className="intro">
-        The most dramatic ones of the season. Point at a board for a preview, or click it to watch the whole match.
+        The most dramatic ones of the season. Hover at a board for a preview, or click it to watch the whole match.
       </p>
       <MatchGrid replays={getReplays()} />
     </div>

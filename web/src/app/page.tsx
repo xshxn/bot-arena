@@ -9,16 +9,16 @@ import { LINKS } from "@/lib/links";
 import { botName } from "@/lib/names";
 
 const PITCH =
-  "Claude and GPT write programs that play a game of territory. Then they read how they lost, rewrite their own code, and go again. A new version only survives if a hundred matches prove that it's better.";
+  "LLMs write programs that play a game of territory. They can then read how they lost, rewrite their code, and play again. A new version only survives if a hundred matches prove that it's better.";
 
 const INSIDE = [
   [
     "Untrusted code stays locked in",
-    "Every bot runs in its own container, with no network, no special rights, and hard limits on time and memory. Eleven malicious bots try to break out in the tests.",
+    "Every bot runs in its own container, with no network, and hard limits on time and memory. Eleven malicious bots try to break out in the tests.",
   ],
   [
     "The agents check their own work",
-    "A model's reply is validated, played in test matches, and sent back with the exact error if it fails. Every prompt, reply and cent is on record.",
+    "A model's reply is validated, played in test matches, and sent back with the exact error if it fails. Every prompt and reply is on record.",
   ],
   [
     "Same seed, same match",
