@@ -12,7 +12,7 @@ export default function Leaderboard() {
     <div className="page">
       <h1>Ranking</h1>
       <p className="intro">
-        Every bot, and every version that was kept. Bots are ranked by the low end, so they have to prove themselves. Open one to see how it did
+        Every bot, and every version that was kept. Bots are ranked by a cautious estimate of their skill, so they have to prove themselves. Open one to see how it did
         against each opponent.
       </p>
       <ul className="legend">
