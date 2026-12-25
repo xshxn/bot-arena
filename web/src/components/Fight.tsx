@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Played, play, Stuck } from "@/lib/arena";
 import { Match } from "@/lib/match";
 import type { ReplayInfo } from "@/lib/types";
+import { BotPicker } from "./BotPicker";
 import { loadCodes } from "./Play";
 import { Viewer } from "./Viewer";
 
@@ -30,7 +31,6 @@ export function Fight({
   const stage = useRef<HTMLDivElement>(null);
 
   const chosen = picks.map((id) => fighters.find((fighter) => fighter.id === id) ?? fighters[0]) as [Fighter, Fighter];
-  const groups = useMemo(() => [...new Set(fighters.map((fighter) => fighter.group))], [fighters]);
 
   // A tally belongs to the two bots that played it.
   useEffect(() => {
@@ -85,28 +85,14 @@ export function Fight({
       <h2>Fight</h2>
       <div className="corners">
         {([0, 1] as const).map((who) => (
-          <div key={who} className="corner" data-side={who}>
-            <label htmlFor={`corner${who}`}>{who === 0 ? "Blue" : "Orange"}</label>
-            <select
-              id={`corner${who}`}
-              value={chosen[who].id}
-              disabled={state !== "idle"}
-              onChange={(event) => onPick(who === 0 ? [event.target.value, picks[1]] : [picks[0], event.target.value])}
-            >
-              {groups.map((group) => (
-                <optgroup key={group} label={group}>
-                  {fighters
-                    .filter((fighter) => fighter.group === group)
-                    .map((fighter) => (
-                      <option key={fighter.id} value={fighter.id}>
-                        {fighter.name}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
-            <p>{chosen[who].about}</p>
-          </div>
+          <BotPicker
+            key={who}
+            side={who}
+            fighters={fighters}
+            chosen={chosen[who]}
+            disabled={state !== "idle"}
+            onPick={(id) => onPick(who === 0 ? [id, picks[1]] : [picks[0], id])}
+          />
         ))}
       </div>
       <div className="fight-go">

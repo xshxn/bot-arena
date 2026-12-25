@@ -2252,8 +2252,7 @@ kbd:not(:first-child) {
   opacity: 0.5;
 }
 
-.builder label,
-.corner label {
+.builder label {
   display: block;
   margin: 1.6rem 0 0.5rem;
   font-weight: 600;
@@ -2287,8 +2286,7 @@ kbd:not(:first-child) {
 }
 
 .builder textarea,
-.builder input,
-.corner select {
+.builder input {
   width: 100%;
   padding: 0.8rem 0.9rem;
   border: 2px solid var(--line);
@@ -2542,28 +2540,46 @@ kbd:not(:first-child) {
   background: var(--orange);
 }
 
-.corner label {
-  margin-top: 0;
+.corner-side {
+  font-weight: 600;
 }
 
-.corner select {
-  padding: 0.3rem 0;
-  border: 0;
+.corner-name {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  width: 100%;
+  padding: 0.5rem 0 0.7rem;
   border-bottom: 3px solid var(--bg);
-  background: transparent;
+  text-align: left;
   color: inherit;
-  font: 850 clamp(1.7rem, 4.5vw, 3.8rem) / 1.1 var(--display), sans-serif;
-  cursor: pointer;
 }
 
-.corner option,
-.corner optgroup {
-  background: var(--raised);
+.corner-name span {
+  min-width: 0;
+  font: 850 clamp(1.7rem, 4.5vw, 3.8rem) / 1.05 var(--display), sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.corner-name i {
+  flex: none;
+  padding: 0.35rem 0.8rem;
+  background: var(--bg);
   color: var(--ink);
-  font: 400 1rem/1.5 system-ui, sans-serif;
+  font: 600 0.9rem/1.4 var(--body), sans-serif;
+  transition: transform 0.3s var(--out);
 }
 
-.corner p {
+.corner-name:hover:enabled i {
+  transform: translateY(-4px);
+}
+
+.corner-name:disabled {
+  opacity: 0.6;
+}
+
+.corner-about {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
@@ -2574,6 +2590,130 @@ kbd:not(:first-child) {
 
 .corner :focus-visible {
   outline-color: var(--ink);
+}
+
+.picker {
+  --team: var(--blue);
+  width: min(70rem, 100vw - 2 * var(--edge));
+  max-width: none;
+  max-height: min(50rem, 100dvh - 3rem);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-top: 6px solid var(--team);
+  background: var(--bg);
+  color: var(--ink);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--line) transparent;
+}
+
+.picker[data-side="1"] {
+  --team: var(--orange);
+}
+
+.picker::backdrop {
+  background: rgb(6 8 12 / 0.82);
+}
+
+.picker[open] {
+  animation: picker-in 0.35s var(--out);
+}
+
+@keyframes picker-in {
+  from {
+    opacity: 0;
+    transform: translateY(2rem);
+  }
+}
+
+.picker-box {
+  padding: 0 clamp(1rem, 3vw, 2rem) 2rem;
+}
+
+.picker header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.2rem 0 1rem;
+  background: var(--bg);
+}
+
+.play-page .picker h2 {
+  margin: 0;
+  font-size: clamp(1.8rem, 4vw, 3rem);
+}
+
+.picker-close {
+  padding: 0.45rem 0.9rem;
+  border: 2px solid var(--line);
+}
+
+.picker-close:hover {
+  border-color: var(--ink);
+}
+
+.picker h3 {
+  margin: 1.2rem 0 0.7rem;
+  font: 600 1rem/1.4 var(--body), sans-serif;
+  letter-spacing: 0;
+  color: var(--dim);
+}
+
+.picker-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 6px;
+}
+
+.picker-cards button {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 0.9rem 1rem 1.1rem;
+  background: linear-gradient(var(--team), var(--team)) no-repeat 0 100% / 100% 0 var(--raised);
+  text-align: left;
+  color: inherit;
+  transition:
+    background-size 0.3s var(--out),
+    color 0.2s;
+}
+
+.picker-cards b {
+  display: block;
+  font: 850 1.7rem/1.1 var(--display), sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.picker-cards span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin-top: 0.35rem;
+  font-size: 0.95rem;
+  color: var(--dim);
+  transition: color 0.2s;
+}
+
+.picker-cards button:hover,
+.picker-cards button[aria-pressed="true"] {
+  background-size: 100% 100%;
+  color: var(--bg);
+}
+
+.picker-cards button:hover span,
+.picker-cards button[aria-pressed="true"] span {
+  color: inherit;
+}
+
+.picker :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: -3px;
 }
 
 .tally {
@@ -2639,8 +2779,21 @@ kbd:not(:first-child) {
     padding: 0.8rem 0.9rem 1.1rem;
   }
 
-  .corner p {
+  .corner-about {
     font-size: 0.9rem;
+  }
+
+  .corner-name {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .picker-cards button {
+    padding: 0.7rem 0.9rem 0.8rem;
+  }
+
+  .picker-cards span {
+    -webkit-line-clamp: 2;
   }
 }
 
