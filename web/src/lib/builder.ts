@@ -47,9 +47,13 @@ export async function askMe(): Promise<Me> {
   return answer.json();
 }
 
+/** Called with the answer so far. While that's empty, with the end of what the model is thinking. */
+export type OnText = (text: string, thoughts: string) => void;
+const THOUGHTS = 1_500; // characters; showing all of them would slow down a phone
+
 export type Reply = { bot: string; text: string; truncated: boolean; left: number | null };
 
-export async function writeBot(path: string, body: Record<string, string>, onText: (text: string) => void): Promise<Reply> {
+export async function writeBot(path: string, body: Record<string, string>, onText: OnText): Promise<Reply> {
   const answer = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -71,11 +75,12 @@ export async function writeBot(path: string, body: Record<string, string>, onTex
  *  end anywhere, also in the middle of a line or of a letter. */
 export async function readStream(
   body: ReadableStream<Uint8Array>,
-  onText: (text: string) => void,
+  onText: OnText,
 ): Promise<{ text: string; truncated: boolean }> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let text = "";
+  let thoughts = "";
   let rest = "";
   let finish: string | null = null;
   for (;;) {
@@ -88,7 +93,12 @@ export async function readStream(
       finish = choice?.finish_reason ?? finish;
       if (choice?.delta?.content) {
         text += choice.delta.content;
-        onText(text);
+        onText(text, "");
+      } else if (!text) {
+        const thought = choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;
+        if (typeof thought !== "string" || !thought) continue;
+        thoughts = (thoughts + thought).slice(-THOUGHTS);
+        onText("", thoughts);
       }
     }
     if (done) break;

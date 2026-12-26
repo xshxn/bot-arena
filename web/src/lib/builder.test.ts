@@ -27,6 +27,16 @@ test("an answer is put together wherever its pieces end", async () => {
   }
 });
 
+test("thoughts are shown until the answer begins, and never become part of it", async () => {
+  const thought = (delta: object) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
+  const sent =
+    thought({ content: null, reasoning_content: "Hm. " }) + thought({ reasoning: "x".repeat(2000) }) + line("Go.", "stop");
+  const seen: [string, string][] = [];
+  const reply = await readStream(pieces(sent + PRICE, 100), (...now) => seen.push(now));
+  assert.equal(reply.text, "Go.");
+  assert.deepEqual(seen, [["", "Hm. "], ["", "x".repeat(1500)], ["Go.", ""]]);
+});
+
 test("an answer that is too long says so, and one that breaks off is an error", async () => {
   const cut = await readStream(pieces(line("abc", "length") + PRICE, 50), () => {});
   assert.equal(cut.truncated, true);

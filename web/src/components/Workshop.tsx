@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { type Ref, useEffect, useState } from "react";
 
 export type Step = { text: string; state: "running" | "good" | "bad" };
 
@@ -23,6 +23,7 @@ export function Workshop({
         {steps.map((step, i) => (
           <li key={i} data-state={step.state}>
             {step.text}
+            {step.state === "running" && <Clock />}
           </li>
         ))}
       </ol>
@@ -32,9 +33,26 @@ export function Workshop({
   );
 }
 
-/** Put text on the paper and keep its end in view. */
-export function show(paper: HTMLPreElement | null, text: string) {
+/** Seconds since this step began, because some models think for minutes. */
+function Clock() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const timer = setInterval(() => setSeconds(Math.round((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  // Hidden from screen readers, which would read out every second.
+  return (
+    <span className="clock" aria-hidden="true">
+      {seconds >= 3 && `${seconds} s`}
+    </span>
+  );
+}
+
+/** Put text on the paper and keep its end in view. Without any text yet, show the thoughts. */
+export function show(paper: HTMLPreElement | null, text: string, thoughts = "") {
   if (!paper) return;
-  paper.textContent = text;
+  paper.dataset.thinking = String(!text && thoughts !== "");
+  paper.textContent = text || thoughts;
   paper.scrollTop = paper.scrollHeight;
 }

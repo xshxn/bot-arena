@@ -61,7 +61,7 @@ flowchart TB
         files["Static files"]
         worker["Worker: limits, budget, API key"] --> d1[("D1: counters")]
     end
-    models["Claude Haiku 5.5, GPT 6 Luna"]
+    models["Small models: Claude Haiku 5.5, GPT 6 Luna<br/>and, for visitors, Qwen and GLM"]
     db -- "exported once" --> files --> site
     site -- "build or improve a bot" --> worker --> models
     agents --> models

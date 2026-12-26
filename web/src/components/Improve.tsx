@@ -59,7 +59,7 @@ export function Improve({
     for (let attempt = 1; attempt <= TRIES; attempt++) {
       begin(attempt === 1 ? `${model} is studying the match and rewriting ${bot.name}` : `${model} is fixing the new version`);
       const more: Record<string, string> = reply ? { reply: reply.text, problem } : {};
-      reply = await writeBot(`/api/bots/${bot.id}/improve`, { ...lost, ...more }, (text) => show(paper.current, text));
+      reply = await writeBot(`/api/bots/${bot.id}/improve`, { ...lost, ...more }, (...now) => show(paper.current, ...now));
       if (reply.left !== null) onSpent(reply.left);
       const draft = await readBot(reply.text, reply.truncated);
       if (draft.problem !== undefined) {

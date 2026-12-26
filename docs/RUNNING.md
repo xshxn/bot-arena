@@ -43,7 +43,7 @@ cd web && npm install && npm run dev
 
 Visitors can also have bots written. That needs the small server in [server](../server), which keeps
 the API key and enforces the limits: 6 bots per visitor, 3 improvements per bot, 20 bots a day per
-internet connection, and $0.25 a day in total. Matches need no server. The same Python engine runs
+internet connection, and $1 a day in total. Matches need no server. The same Python engine runs
 in the browser, in its own thread without network access
 ([how that is contained](SANDBOX.md#in-a-visitors-browser)).
 To run everything on your own computer:

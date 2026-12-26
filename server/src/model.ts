@@ -2,8 +2,13 @@
 import { MAX_OUTPUT_TOKENS } from "./limits.ts";
 import prompt from "./prompt.json" with { type: "json" };
 
-export const MODELS = ["claude-haiku-5-5", "gpt-6-luna"];
-const LONGEST = 120_000; // milliseconds
+/** The models a visitor can choose. */
+export const MODELS = ["claude-haiku-5-5", "gpt-6-luna", "qwen3.8-flash", "glm-5.3-flash"];
+/** How long they think first. Left to themselves, some think until the limit and never answer. */
+const EFFORT = "low";
+const LONGEST = 180_000; // milliseconds
+const BUNDLE = 2_048; // bytes; about ten pieces
+const ROOM = 16_384;
 const TAIL = 4_096; // characters at the end of an answer that surely contain its price
 
 export type Message = { role: "system" | "user" | "assistant"; content: string };
@@ -68,30 +73,36 @@ export async function askModel(
       model,
       messages,
       max_tokens: MAX_OUTPUT_TOKENS,
-      reasoning_effort: "low",
+      reasoning_effort: EFFORT,
       stream: true,
       stream_options: { include_usage: true }, // sends the price with the last piece
     }),
   });
 }
 
-/** Passes everything on untouched and remembers the end, where the price is. Reading every piece
- *  would cost far more computing time than the free plan allows for a request. */
-export function watchPrice(onEnd: (dollars: number | null) => Promise<void>) {
-  const last: Uint8Array[] = [];
-  let size = 0;
-  return new TransformStream<Uint8Array, Uint8Array>({
-    transform(piece, out) {
-      out.enqueue(piece);
-      last.push(piece);
-      size += piece.length;
-      while (size - last[0].length >= TAIL) size -= last.shift()?.length ?? 0;
+/** Passes everything on untouched and reads the price at the end. An answer comes in thousands of tiny
+ *  pieces, and waking up for each would take far more computing time than the free plan allows. So
+ *  they travel in small bundles, which still arrive several times a second. */
+export function passOn(
+  answer: ReadableStream<Uint8Array>,
+  onEnd: (dollars: number | null) => Promise<void>,
+): ReadableStream<Uint8Array> {
+  const reader = answer.getReader({ mode: "byob" });
+  const decoder = new TextDecoder();
+  let end = "";
+  return new ReadableStream({
+    async pull(out) {
+      const { done, value } = await reader.readAtLeast(BUNDLE, new Uint8Array(ROOM));
+      if (value?.length) {
+        end = (end + decoder.decode(value.subarray(-TAIL))).slice(-TAIL);
+        out.enqueue(value);
+      }
+      if (done) {
+        await onEnd(findPrice(end));
+        out.close();
+      }
     },
-    async flush() {
-      const decoder = new TextDecoder();
-      const end = last.map((piece) => decoder.decode(piece, { stream: true })).join("");
-      await onEnd(findPrice(end));
-    },
+    cancel: (why) => reader.cancel(why),
   });
 }
 

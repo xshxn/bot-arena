@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { readBot, tryOut } from "@/lib/arena";
 import { type Me, type MyBot, type Reply, writeBot } from "@/lib/builder";
-import { authorName } from "@/lib/names";
+import { authorName, MODEL_NAMES } from "@/lib/names";
 import { loadCodes } from "./Play";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
 import { type Step, show, Workshop } from "./Workshop";
 
-const MODELS = ["claude-haiku-5-5", "gpt-6-luna"];
+const MODELS = Object.keys(MODEL_NAMES);
 const TRIES = 3;
 const IDEAS = [
   "Collect energy first, build a big army, then flood the board.",
@@ -51,7 +51,7 @@ export function Builder({
   const begin = (text: string) => setSteps((all) => [...all, { text, state: "running" }]);
   const end = (state: "good" | "bad", text: string) =>
     setSteps((all) => [...all.slice(0, -1), { text, state }]);
-  const write = (text: string) => show(paper.current, text);
+  const write = (text: string, thoughts = "") => show(paper.current, text, thoughts);
 
   const build = async () => {
     const wish = idea.trim();

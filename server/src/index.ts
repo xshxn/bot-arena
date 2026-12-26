@@ -28,8 +28,8 @@ import {
   improveMessages,
   type Message,
   MODELS,
+  passOn,
   repairMessages,
-  watchPrice,
 } from "./model.ts";
 import { isPerson } from "./turnstile.ts";
 import { newVisitor, readVisitor, scramble } from "./visitor.ts";
@@ -184,12 +184,10 @@ async function write(env: Env, bot: string, day: string, model: string, messages
     console.error(JSON.stringify({ event: "model refused", model, status: answer.status }));
     throw new Refusal(502, "The model is busy. Try again in a moment.");
   }
-  const watched = answer.body.pipeThrough(
-    watchPrice(async (dollars) => {
-      console.log(JSON.stringify({ event: "bot written", bot, model, dollars }));
-      if (dollars !== null) await settle(env.DB, request, dollars);
-    }),
-  );
+  const watched = passOn(answer.body, async (dollars) => {
+    console.log(JSON.stringify({ event: "bot written", bot, model, dollars }));
+    if (dollars !== null) await settle(env.DB, request, dollars);
+  });
   return new Response(watched, {
     headers: { "content-type": "text/event-stream", "cache-control": "no-store", "x-bot": bot },
   });

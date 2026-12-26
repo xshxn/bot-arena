@@ -9,12 +9,12 @@ export const REQUESTS_PER_BOT = 3; // the first attempt and two fixes
 export const IMPROVEMENTS_PER_BOT = 3;
 export const REPAIRS_PER_IMPROVEMENT = 1; // when the new version doesn't work
 
-export const MAX_OUTPUT_TOKENS = 8_000;
+export const MAX_OUTPUT_TOKENS = 12_000; // includes thinking
 /** The most one request can cost, in dollars. It is set aside before sending, so the daily budget
- *  holds even if many requests run at the same time. 8,000 tokens out at $0.50 per million are
- *  $0.004. The rest covers the prompt: a visitor can send 60,000 bytes, which are at most 60,000
- *  tokens at $0.10 per million, and we add about 2,500. */
-export const RESERVED = 0.011;
+ *  holds even if many requests run at the same time. It assumes the highest prices of all models:
+ *  12,000 tokens out at $0.50 per million are $0.006. The rest covers the prompt: a visitor can send
+ *  60,000 bytes, which are at most 60,000 tokens at $0.20 per million, and we add about 2,500. */
+export const RESERVED = 0.019;
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
