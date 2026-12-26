@@ -8,6 +8,14 @@ export const KINDS = {
   live: "Your match",
 };
 
+/** Every model a visitor can choose. The server has the same list and decides. */
+export const MODEL_NAMES: Record<string, string> = {
+  "claude-haiku-5-5": "Claude Haiku 5.5",
+  "gpt-6-luna": "GPT 6 Luna",
+  "qwen3.8-flash": "Qwen 3.8 Flash",
+  "glm-5.3-flash": "GLM 5.3 Flash",
+};
+
 /** "claude-haiku-5-5-2" -> "Haiku 2", "collector_bot" -> "Collector". */
 export function botName(bot: string): string {
   const model = bot.match(/^(?:claude-haiku-5-5|gpt-6-luna)-(\d+)$/);
@@ -28,5 +36,5 @@ export function sentence(text = ""): string {
 
 export function authorName(author: string): string {
   if (author === "human") return "Written by hand";
-  return author === "gpt-6-luna" ? "GPT 6 Luna" : "Claude Haiku 5.5";
+  return MODEL_NAMES[author] ?? author;
 }

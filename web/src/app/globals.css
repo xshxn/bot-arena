@@ -588,6 +588,14 @@ cite {
   --team: var(--orange);
 }
 
+[data-author="qwen3.8-flash"] {
+  --team: #b197fc;
+}
+
+[data-author="glm-5.3-flash"] {
+  --team: #2fd6c3;
+}
+
 [data-author="human"] {
   --team: #6c7080;
 }
@@ -2279,7 +2287,7 @@ kbd:not(:first-child) {
   padding: 1.1rem 0.8rem;
   background: var(--raised);
   border-bottom: 6px solid var(--line);
-  font: 850 clamp(1.3rem, 2.2vw, 1.9rem) / 1 var(--display), sans-serif;
+  font: 850 clamp(1.2rem, 2vw, 1.7rem) / 1.05 var(--display), sans-serif;
   color: var(--dim);
   transition:
     background 0.3s,
@@ -2453,6 +2461,17 @@ kbd:not(:first-child) {
   max-height: 34rem;
   padding: 1rem;
   overflow: auto;
+}
+
+.workshop pre[data-thinking="true"] {
+  color: var(--dim);
+  font-style: italic;
+}
+
+.clock {
+  float: right;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .workshop pre,

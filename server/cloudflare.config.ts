@@ -24,7 +24,7 @@ export default defineConfig(({ mode }) => {
         ASSETS: bindings.assets(),
         DB: bindings.d1({ id: local ? LOCAL_DB : LIVE_DB }),
         MODEL_URL: bindings.text("https://opencode.ai/inference/openai/v1"),
-        DAILY_BUDGET: bindings.text("0.25"), // dollars; 0 switches new bots off
+        DAILY_BUDGET: bindings.text("1.00"), // dollars; 0 switches new bots off
         // On a laptop: Cloudflare's test key, which accepts everyone and says it's example.com.
         TURNSTILE_SITEKEY: bindings.text(local ? "1x00000000000000000000AA" : "0x4AAAAAAHBMLNPAsnLzR_RB"),
         TURNSTILE_HOSTNAMES: bindings.text(local ? "example.com" : SITE),

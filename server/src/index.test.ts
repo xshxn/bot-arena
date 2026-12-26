@@ -5,11 +5,18 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import server, { type Env } from "./index.ts";
 import { RESERVED } from "./limits.ts";
-import { findPrice } from "./model.ts";
+import { findPrice, MODELS } from "./model.ts";
 import { network } from "./visitor.ts";
 
 const SITE = "https://arena.test";
 const realFetch = globalThis.fetch;
+
+// Cloudflare's name for something Node calls differently.
+Object.assign(ReadableStreamBYOBReader.prototype, {
+  readAtLeast(this: { read: (view: Uint8Array, more: object) => unknown }, min: number, view: Uint8Array) {
+    return this.read(view, { min });
+  },
+});
 
 /** The few methods of Cloudflare's database that we use, on top of the SQLite in Node. */
 function database() {
@@ -40,6 +47,7 @@ const STREAM = [
 const stream = (pieces: string[]) =>
   new Response(
     new ReadableStream({
+      type: "bytes", // like what really arrives
       start(out) {
         for (const piece of pieces) out.enqueue(new TextEncoder().encode(piece));
         out.close();
@@ -138,6 +146,7 @@ test("a visitor gets six bots, even when asking for twenty at once", async () =>
 });
 
 test("clearing cookies runs into the limit for the internet connection", async () => {
+  env.DAILY_BUDGET = "5"; // so that this isn't what stops them
   for (let i = 0; i < 20; i++) assert.equal((await (await visit()).create()).status, 200);
   const refused = await (await visit()).create();
   assert.equal(refused.status, 429);
@@ -147,6 +156,7 @@ test("clearing cookies runs into the limit for the internet connection", async (
 
 test("the daily budget holds for requests that arrive together", async () => {
   env.DAILY_BUDGET = String(RESERVED * 3.5);
+  modelAnswer = () => new Response(new ReadableStream({ type: "bytes" })); // still being written
   const visitors = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => visit(`9.9.9.${n}`)));
   const answers = await Promise.all(visitors.map(({ create }) => create()));
   assert.equal(answers.filter((answer) => answer.status === 200).length, 3);
@@ -192,6 +202,31 @@ test("an answer that breaks off counts with the full amount set aside", async ()
   const { create } = await visit();
   await (await create()).body?.cancel();
   assert.equal(spent(), RESERVED);
+});
+
+test("the answer arrives while the model is still writing", async () => {
+  let model: ReadableByteStreamController;
+  modelAnswer = () => new Response(new ReadableStream({ type: "bytes", start: (out) => void (model = out) }));
+  const { create } = await visit();
+  const reader = (await create()).body?.getReader();
+  model!.enqueue(new Uint8Array(3_000));
+  assert.equal((await reader?.read())?.value?.length, 3_000);
+});
+
+test("a very long answer is passed on whole, and its price is still found", async () => {
+  const thoughts = Array.from({ length: 9_000 }, (_, i) => `data: {"choices":[{"delta":{"reasoning_content":"${i}"}}]}\n\n`);
+  modelAnswer = () => stream([...thoughts, ...STREAM]);
+  const { create } = await visit();
+  assert.equal(await (await create()).text(), [...thoughts, ...STREAM].join(""));
+  assert.equal(spent(), 0.0011);
+});
+
+test("every model on the list can be chosen, and none thinks for long", async () => {
+  const { create } = await visit();
+  for (const model of MODELS) assert.equal((await create({ model })).status, 200);
+  const asked = requestsToModel().map(({ body }) => JSON.parse(body));
+  assert.deepEqual(asked.map(({ model }) => model), MODELS);
+  assert.ok(asked.every((body) => body.reasoning_effort === "low"));
 });
 
 test("a bot can be fixed twice, only by its visitor", async () => {
